@@ -110,6 +110,19 @@ Never commit `.env` or real secrets to Git. Key variables listed in `.env.exampl
 | `OPENAI_API_KEY` | API key for AI classification/embedding features (later phase) |
 | `S3_BUCKET_NAME`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object storage settings for complaint attachments (later phase) |
 
+## Team & Git Workflow
+
+This project is developed collaboratively by a 5-member team using one shared GitHub repository and separate feature branches. See [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) for the full guide on cloning, branching, syncing with `main`, pull requests, resolving merge conflicts, and avoiding file conflicts.
+
+| Branch | Member | Focus |
+| --- | --- | --- |
+| `main` | Team (PR-only) | Stable production-ready code |
+| `feature/frontend` | Member 1 | Citizen UI & shared frontend |
+| `feature/backend` | Member 2 | FastAPI routes, schemas & core |
+| `feature/database-auth` | Member 3 | Database, migrations, models & auth |
+| `feature/ai-engine` | Member 4 | AI prompts, embeddings & services |
+| `feature/municipal-dashboard` | Member 5 | Municipal staff dashboard UI |
+
 ## Security & Privacy Notes
 
 - Do **not** commit `.env`, API keys, credentials, or real Aadhaar/personal data.
