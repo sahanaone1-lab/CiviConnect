@@ -1,71 +1,113 @@
-import { CheckCircle2, ClipboardList, Clock, FilePlus2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { FilePlus2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { PageHeader } from '@/components/common/PageHeader'
-import { PlaceholderNotice } from '@/components/common/PlaceholderNotice'
-import { StatCard } from '@/components/common/StatCard'
+import { IssuePostCard } from '@/components/feed/IssuePostCard'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { cn } from '@/utils/cn'
+
+type StatusTab = 'all' | 'active' | 'resolved'
 
 export function MyComplaintsPage() {
+  const {
+    issues,
+    toggleAffected,
+    toggleBookmark,
+    toggleFollow,
+    incrementShare,
+    addComment,
+    openIssueDetails,
+  } = useCivicFeed()
+
+  const [tab, setTab] = useState<StatusTab>('all')
+
+  const myIssues = useMemo(() => {
+    const owned = issues.filter((item) => item.isMine)
+    if (tab === 'active') return owned.filter((i) => i.status !== 'resolved')
+    if (tab === 'resolved') return owned.filter((i) => i.status === 'resolved')
+    return owned
+  }, [issues, tab])
+
+  const counts = useMemo(() => {
+    const owned = issues.filter((i) => i.isMine)
+    return {
+      all: owned.length,
+      active: owned.filter((i) => i.status !== 'resolved').length,
+      resolved: owned.filter((i) => i.status === 'resolved').length,
+    }
+  }, [issues])
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="My Complaints"
-        subtitle="Track the status, assigned department, and resolution history of issues you have submitted."
-        actions={
-          <Button asChild size="sm">
+    <div className="flex flex-col">
+      <div className="sticky top-14 z-20 border-b border-border bg-card/90 backdrop-blur-md md:top-0">
+        <div className="flex items-center justify-between gap-3 px-4 pt-3.5 sm:px-5">
+          <div>
+            <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+              My Complaints
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              Track issues you reported and follow department updates.
+            </p>
+          </div>
+          <Button asChild size="sm" className="rounded-full">
             <Link to="/report">
-              <FilePlus2 className="h-4 w-4" />
+              <FilePlus2 className="h-3.5 w-3.5" />
               New Report
             </Link>
           </Button>
-        }
-      />
+        </div>
 
-      <section className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Open Tickets"
-          value="0"
-          icon={ClipboardList}
-          tone="primary"
-        />
-        <StatCard
-          label="Awaiting Action"
-          value="0"
-          icon={Clock}
-          tone="amber"
-        />
-        <StatCard
-          label="Closed"
-          value="0"
-          icon={CheckCircle2}
-          tone="emerald"
-        />
-      </section>
+        <div className="mt-2 grid grid-cols-3">
+          {(
+            [
+              { key: 'all', label: `All (${counts.all})` },
+              { key: 'active', label: `Active (${counts.active})` },
+              { key: 'resolved', label: `Resolved (${counts.resolved})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={cn(
+                'relative cursor-pointer py-3 text-center text-sm transition-colors hover:bg-muted/60',
+                tab === item.key
+                  ? 'font-bold text-slate-950'
+                  : 'font-medium text-muted-foreground',
+              )}
+            >
+              {item.label}
+              {tab === item.key && (
+                <span className="absolute bottom-0 left-1/2 h-[3px] w-16 -translate-x-1/2 rounded-full bg-primary" />
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-            <ClipboardList className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-slate-900">
-              No complaints connected yet
-            </h2>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Once authentication and database endpoints are connected, your
-              submitted issues and live status timelines will appear here.
-            </p>
-          </div>
-          <Button asChild variant="outline" size="sm" className="mt-1">
-            <Link to="/report">Preview Report Form</Link>
-          </Button>
-        </CardContent>
-      </Card>
-
-      <PlaceholderNotice
-        description="Complaint history, SLA timers, and status timeline updates will be implemented when backend APIs and authentication are ready."
-      />
+      {myIssues.length === 0 ? (
+        <div className="px-6 py-16 text-center">
+          <p className="text-sm font-semibold text-slate-900">
+            No complaints in this view
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Report an issue from the Home composer or Report page to see it here.
+          </p>
+        </div>
+      ) : (
+        myIssues.map((issue) => (
+          <IssuePostCard
+            key={issue.id}
+            issue={issue}
+            onToggleAffected={toggleAffected}
+            onToggleBookmark={toggleBookmark}
+            onToggleFollow={toggleFollow}
+            onShare={incrementShare}
+            onAddComment={addComment}
+            onOpenDetails={openIssueDetails}
+          />
+        ))
+      )}
     </div>
   )
 }

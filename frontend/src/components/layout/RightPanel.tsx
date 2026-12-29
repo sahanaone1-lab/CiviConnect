@@ -1,186 +1,200 @@
-import {
-  Activity,
-  Flame,
-  MapPin,
-  Megaphone,
-} from 'lucide-react'
+import { Flame, MapPin, Megaphone, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { StatusPill } from '@/components/feed/StatusPill'
+import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
-import {
-  SAMPLE_ANNOUNCEMENTS,
-  SAMPLE_NEARBY_ISSUES,
-  SAMPLE_PLATFORM_STATS,
-  SAMPLE_TRENDING_ISSUES,
-} from '@/utils/navigation'
+import { MUNICIPAL_UPDATES } from '@/utils/mockIssues'
 
-const STATUS_DOT: Record<'reported' | 'in_progress' | 'resolved', string> = {
-  reported: 'bg-amber-500',
-  in_progress: 'bg-blue-600',
-  resolved: 'bg-emerald-500',
+interface RightPanelSectionsProps {
+  compact?: boolean
 }
 
-const STATUS_LABEL: Record<'reported' | 'in_progress' | 'resolved', string> = {
-  reported: 'Reported',
-  in_progress: 'In progress',
-  resolved: 'Resolved',
+export function RightPanelSections({ compact = false }: RightPanelSectionsProps) {
+  const { issues, openIssueDetails } = useCivicFeed()
+
+  const trending = [...issues]
+    .sort((a, b) => b.affectedCount - a.affectedCount)
+    .slice(0, 3)
+
+  const nearby = [...issues]
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, 3)
+
+  const totalAffected = issues.reduce((sum, item) => sum + item.affectedCount, 0)
+  const totalResolved = issues.filter((item) => item.status === 'resolved').length
+
+  return (
+    <div className={cn('space-y-3.5', compact && 'grid gap-3.5 space-y-0 sm:grid-cols-2')}>
+      {/* Trending Civic Issues */}
+      <section className="rounded-2xl border border-border bg-card p-3.5">
+        <div className="mb-2.5 flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900">
+            <Flame className="h-3.5 w-3.5 text-orange-500" />
+            Trending Civic Issues
+          </h2>
+          <Link
+            to="/explore"
+            className="text-[11px] font-semibold text-primary hover:underline"
+          >
+            See all
+          </Link>
+        </div>
+
+        <div className="divide-y divide-border/70">
+          {trending.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => openIssueDetails(item)}
+              className="block w-full cursor-pointer py-2 text-left transition-colors first:pt-0 last:pb-0 hover:text-primary"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-muted-foreground">
+                <span className="truncate text-teal-700">{item.category}</span>
+                <span className="shrink-0 font-semibold text-slate-600 tabular-nums">
+                  {item.affectedCount} affected
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs font-semibold text-slate-900">
+                {item.title}
+              </p>
+              <p className="text-[10.5px] text-muted-foreground">
+                {item.ward} · {item.locality}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Nearby Reported Issues */}
+      <section className="rounded-2xl border border-border bg-card p-3.5">
+        <h2 className="mb-2.5 flex items-center gap-1.5 text-[13px] font-bold text-slate-900">
+          <MapPin className="h-3.5 w-3.5 text-teal-600" />
+          Nearby Reported Issues
+        </h2>
+
+        <div className="space-y-2">
+          {nearby.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => openIssueDetails(item)}
+              className="block w-full cursor-pointer rounded-xl p-1.5 text-left transition-colors hover:bg-muted/70"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-xs font-semibold text-slate-900">
+                  {item.title}
+                </p>
+                <span className="shrink-0 text-[10.5px] font-medium text-teal-700 tabular-nums">
+                  {item.distanceKm} km
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground">
+                <span>{item.timeAgo}</span>
+                <StatusPill status={item.status} className="py-0.5 text-[10px]" />
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Municipal Updates */}
+      <section className="rounded-2xl border border-border bg-card p-3.5">
+        <div className="mb-2.5 flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900">
+            <Megaphone className="h-3.5 w-3.5 text-primary" />
+            Municipal Updates
+          </h2>
+          <Link
+            to="/municipal-updates"
+            className="text-[11px] font-semibold text-primary hover:underline"
+          >
+            More
+          </Link>
+        </div>
+
+        <div className="space-y-2">
+          {MUNICIPAL_UPDATES.slice(0, 3).map((update) => (
+            <div
+              key={update.id}
+              className="rounded-xl bg-slate-50/90 px-2.5 py-2 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wide">
+                <span
+                  className={cn(
+                    update.type === 'resolved'
+                      ? 'text-emerald-700'
+                      : update.type === 'work_started'
+                        ? 'text-teal-700'
+                        : 'text-primary',
+                  )}
+                >
+                  {update.type === 'resolved'
+                    ? 'Resolved'
+                    : update.type === 'work_started'
+                      ? 'Work Started'
+                      : 'Announcement'}
+                </span>
+                <span className="font-normal normal-case text-muted-foreground">
+                  {update.timeAgo}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate font-semibold text-slate-900">
+                {update.title}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Community Impact (compact card) */}
+      <section className="rounded-2xl border border-primary/15 bg-gradient-to-br from-white to-accent/35 p-3.5">
+        <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-slate-900">
+          <Users className="h-3.5 w-3.5 text-primary" />
+          Community Impact
+        </h2>
+        <div className="grid grid-cols-3 divide-x divide-border/80 text-center">
+          <div className="px-1">
+            <p className="text-base font-extrabold tracking-tight text-primary tabular-nums">
+              {totalAffected}
+            </p>
+            <p className="text-[10px] font-medium text-muted-foreground">
+              Affected
+            </p>
+          </div>
+          <div className="px-1">
+            <p className="text-base font-extrabold tracking-tight text-slate-900 tabular-nums">
+              {issues.length}
+            </p>
+            <p className="text-[10px] font-medium text-muted-foreground">
+              Reported
+            </p>
+          </div>
+          <div className="px-1">
+            <p className="text-base font-extrabold tracking-tight text-emerald-700 tabular-nums">
+              {totalResolved}
+            </p>
+            <p className="text-[10px] font-medium text-muted-foreground">
+              Resolved
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
 }
 
-interface RightPanelProps {
-  className?: string
-}
-
-export function RightPanel({ className }: RightPanelProps) {
+export function RightPanel() {
   return (
     <aside
       aria-label="Civic insights and updates"
-      className={cn(
-        'hidden w-80 shrink-0 border-l border-border bg-card/50 xl:block',
-        className,
-      )}
+      className="hidden w-[308px] shrink-0 lg:block xl:w-[320px]"
     >
-      <div className="sticky top-16 flex max-h-[calc(100vh-4rem)] flex-col gap-4 overflow-y-auto p-4">
-        {/* Platform Statistics */}
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Activity className="h-4 w-4 text-primary" />
-              Platform Statistics
-            </CardTitle>
-            <Badge variant="muted" className="text-[10px]">
-              Sample
-            </Badge>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-2.5">
-            {SAMPLE_PLATFORM_STATS.map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-lg border border-border/80 bg-background/70 p-2.5"
-              >
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  {stat.label}
-                </p>
-                <div className="mt-0.5 flex items-baseline justify-between gap-1">
-                  <span className="text-base font-bold tracking-tight text-slate-900">
-                    {stat.value}
-                  </span>
-                  {stat.delta && (
-                    <span className="text-[10px] font-semibold text-teal-700">
-                      {stat.delta}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <div className="sticky top-0 flex max-h-screen flex-col gap-3.5 overflow-y-auto px-3.5 py-4">
+        <RightPanelSections />
 
-        {/* Trending Civic Issues */}
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Flame className="h-4 w-4 text-amber-600" />
-              Trending Civic Issues
-            </CardTitle>
-            <Link
-              to="/explore"
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              View all
-            </Link>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {SAMPLE_TRENDING_ISSUES.map((issue) => (
-              <Link
-                key={issue.id}
-                to="/explore"
-                className="block rounded-lg border border-transparent p-2 transition-colors hover:border-border hover:bg-muted/70"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-teal-700">
-                    {issue.category}
-                  </span>
-                  <Badge
-                    variant={issue.urgency === 'high' ? 'destructive' : 'warning'}
-                    className="px-2 py-0 text-[10px]"
-                  >
-                    {issue.reportsCount} reports
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs font-semibold leading-snug text-slate-900">
-                  {issue.title}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {issue.location}
-                </p>
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-
-        {/* Nearby Reported Issues */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <MapPin className="h-4 w-4 text-teal-600" />
-              Nearby Reported Issues
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {SAMPLE_NEARBY_ISSUES.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start gap-2.5 text-xs"
-              >
-                <span
-                  className={cn(
-                    'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                    STATUS_DOT[item.status],
-                  )}
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium leading-snug text-slate-800">
-                    {item.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {item.ward} · {item.distance} · {STATUS_LABEL[item.status]} ·{' '}
-                    {item.timeAgo}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        {/* Important Announcements */}
-        <Card className="border-primary/15 bg-gradient-to-br from-white to-accent/35">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Megaphone className="h-4 w-4 text-primary" />
-              Important Announcements
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {SAMPLE_ANNOUNCEMENTS.map((notice) => (
-              <div
-                key={notice.id}
-                className="rounded-lg border border-primary/10 bg-white/85 p-3"
-              >
-                <p className="text-xs font-semibold text-slate-900">
-                  {notice.title}
-                </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                  {notice.summary}
-                </p>
-                <p className="mt-1.5 text-[10px] font-medium text-primary">
-                  {notice.department} · {notice.date}
-                </p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <p className="px-2 pb-4 text-[10.5px] text-muted-foreground">
+          CivicConnect UI Preview · Mock data &amp; local state
+        </p>
       </div>
     </aside>
   )
