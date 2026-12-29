@@ -36,6 +36,10 @@ function SidebarTooltip({ label, disabled = false, children }: TooltipWrapperPro
 
   const hide = useCallback(() => setCoords(null), [])
 
+  if (disabled) {
+    return <>{children}</>
+  }
+
   return (
     <div
       className="relative flex justify-center"
@@ -46,7 +50,6 @@ function SidebarTooltip({ label, disabled = false, children }: TooltipWrapperPro
     >
       {children}
       {coords &&
-        !disabled &&
         createPortal(
           <div
             role="tooltip"
@@ -89,7 +92,7 @@ export function SidebarContent({
       <div
         className={cn(
           'flex h-16 shrink-0 items-center',
-          showLabels ? 'px-5' : 'justify-center px-2',
+          showLabels ? 'px-6' : 'justify-center px-2',
         )}
       >
         {showLabels ? (
@@ -105,7 +108,7 @@ export function SidebarContent({
       <nav
         aria-label="Primary navigation"
         className={cn(
-          'flex-1 overflow-y-auto py-2',
+          'min-h-0 flex-1 overflow-y-auto py-2',
           showLabels ? 'px-3' : 'px-2',
         )}
       >
@@ -123,7 +126,7 @@ export function SidebarContent({
                   cn(
                     'group relative flex items-center rounded-full transition-colors',
                     showLabels
-                      ? 'justify-between gap-3 px-3.5 py-2.5 text-[15px]'
+                      ? 'w-full justify-between gap-3 px-3.5 py-2.5 text-[15px]'
                       : 'h-11 w-11 justify-center',
                     isActive
                       ? 'bg-accent font-bold text-primary'
@@ -136,14 +139,18 @@ export function SidebarContent({
                     <span className="flex min-w-0 items-center gap-3.5">
                       <Icon
                         className={cn(
-                          'h-[20px] w-[20px] shrink-0 transition-transform duration-150 group-hover:scale-105',
+                          'h-5 w-5 shrink-0 transition-transform duration-150 group-hover:scale-105',
                           isActive
                             ? 'text-primary'
                             : 'text-slate-600 group-hover:text-slate-900',
                         )}
                         strokeWidth={isActive ? 2.4 : 1.9}
                       />
-                      {showLabels && <span className="truncate">{item.label}</span>}
+                      {showLabels && (
+                        <span className="truncate whitespace-nowrap">
+                          {item.label}
+                        </span>
+                      )}
                     </span>
                     {badge !== undefined &&
                       (showLabels ? (
@@ -181,7 +188,7 @@ export function SidebarContent({
         </div>
 
         {/* Report an Issue CTA */}
-        <div className={cn('mt-4', showLabels ? 'px-1' : 'flex justify-center')}>
+        <div className={cn('mt-4', showLabels ? 'w-full' : 'flex justify-center')}>
           <SidebarTooltip label="Report an Issue" disabled={showLabels}>
             <Button
               asChild
@@ -224,16 +231,18 @@ export function SidebarContent({
                     cn(
                       'group flex items-center rounded-full transition-colors',
                       showLabels
-                        ? 'gap-3 px-3.5 py-2 text-sm'
+                        ? 'w-full gap-3.5 px-3.5 py-2.5 text-[15px]'
                         : 'h-10 w-10 justify-center',
                       isActive
-                        ? 'bg-accent font-semibold text-primary'
-                        : 'font-medium text-slate-600 hover:bg-muted hover:text-slate-900',
+                        ? 'bg-accent font-bold text-primary'
+                        : 'font-medium text-slate-600 hover:bg-muted hover:text-slate-950',
                     )
                   }
                 >
-                  <Icon className="h-[19px] w-[19px] shrink-0" />
-                  {showLabels && <span className="truncate">{item.label}</span>}
+                  <Icon className="h-5 w-5 shrink-0" strokeWidth={1.9} />
+                  {showLabels && (
+                    <span className="truncate whitespace-nowrap">{item.label}</span>
+                  )}
                 </NavLink>
               </SidebarTooltip>
             )
@@ -280,7 +289,7 @@ export function Sidebar() {
   return (
     <aside
       aria-label="Sidebar navigation"
-      className="sticky top-0 hidden h-screen w-[76px] shrink-0 border-r border-border bg-card md:flex md:flex-col"
+      className="sticky top-0 hidden h-dvh w-[76px] shrink-0 self-start border-r border-border bg-card md:flex md:flex-col"
     >
       <SidebarContent />
     </aside>

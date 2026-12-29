@@ -187,9 +187,9 @@ export function RightPanel() {
   return (
     <aside
       aria-label="Civic insights and updates"
-      className="hidden w-[308px] shrink-0 lg:block xl:w-[320px]"
+      className="sticky top-0 hidden h-dvh w-[308px] shrink-0 self-start lg:block xl:w-[320px]"
     >
-      <div className="sticky top-0 flex max-h-screen flex-col gap-3.5 overflow-y-auto px-3.5 py-4">
+      <div className="flex h-full flex-col gap-3.5 overflow-y-auto px-3.5 py-4">
         <RightPanelSections />
 
         <p className="px-2 pb-4 text-[10.5px] text-muted-foreground">

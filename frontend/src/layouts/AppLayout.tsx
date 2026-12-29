@@ -41,7 +41,7 @@ export function AppLayout({
     feedMode && pathname !== '/report'
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-background text-foreground">
+    <div className="min-h-screen w-full overflow-x-clip bg-background text-foreground">
       {/* Centered 3-Column Civic Platform Frame */}
       <div className="mx-auto flex min-h-screen w-full max-w-[1300px]">
         {/* Left Icon-Only Sidebar (Desktop & Tablet) */}
@@ -111,14 +111,14 @@ export function AppLayout({
         </div>
       </div>
 
-      {/* Prominent Floating "Report an Issue" Button (Right side on desktop, above bottom nav on mobile) */}
+      {/* Prominent Floating "Report an Issue" Button (Right side on desktop, compact above bottom nav on mobile) */}
       {showFloatingReportButton && (
         <Link
           to="/report"
           aria-label="Report an Issue"
-          className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-primary to-teal-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-1 ring-white/20 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.97] md:bottom-6 md:right-6 md:px-5 md:py-3.5"
+          className="fixed bottom-[76px] right-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-primary to-teal-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-primary/25 ring-1 ring-white/20 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.97] md:bottom-6 md:right-6 md:gap-2 md:px-5 md:py-3.5 md:text-sm"
         >
-          <FilePlus2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <FilePlus2 className="h-4 w-4 shrink-0 md:h-5 md:w-5" aria-hidden="true" />
           <span className="whitespace-nowrap">Report an Issue</span>
         </Link>
       )}

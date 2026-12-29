@@ -21,6 +21,8 @@ import type { CivicIssue } from '@/types/issue'
 
 interface IssuePostCardProps {
   issue: CivicIssue
+  /** Hide noisy category/department/priority/status pills on the clean homepage feed. */
+  showMetadata?: boolean
   onToggleAffected: (id: string) => void
   onToggleBookmark: (id: string) => void
   onToggleFollow: (id: string) => void
@@ -31,6 +33,7 @@ interface IssuePostCardProps {
 
 export function IssuePostCard({
   issue,
+  showMetadata = true,
   onToggleAffected,
   onToggleBookmark,
   onToggleFollow,
@@ -75,9 +78,6 @@ export function IssuePostCard({
               <div className="flex flex-wrap items-center gap-x-1.5 text-sm leading-tight">
                 <span className="truncate font-bold text-slate-900 hover:text-primary">
                   {issue.authorName}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {issue.authorHandle}
                 </span>
                 <span className="text-xs text-muted-foreground">·</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
@@ -169,28 +169,30 @@ export function IssuePostCard({
           )}
         </div>
 
-        {/* E. Issue Metadata */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
-            {issue.category}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-            <ShieldCheck className="h-3 w-3 text-primary" aria-hidden="true" />
-            {issue.department}
-          </span>
-          <PriorityBadge priority={issue.priority} />
-          <StatusPill status={issue.status} />
-          {issue.updates.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onOpenDetails(issue)}
-              className="cursor-pointer px-1 text-[11px] font-semibold text-primary hover:underline"
-            >
-              {issue.updates.length}{' '}
-              {issue.updates.length === 1 ? 'update' : 'updates'}
-            </button>
-          )}
-        </div>
+        {/* E. Issue Metadata (shown on Explore / detail views; omitted on clean Homepage) */}
+        {showMetadata && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
+              {issue.category}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+              <ShieldCheck className="h-3 w-3 text-primary" aria-hidden="true" />
+              {issue.department}
+            </span>
+            <PriorityBadge priority={issue.priority} />
+            <StatusPill status={issue.status} />
+            {issue.updates.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenDetails(issue)}
+                className="cursor-pointer px-1 text-[11px] font-semibold text-primary hover:underline"
+              >
+                {issue.updates.length}{' '}
+                {issue.updates.length === 1 ? 'update' : 'updates'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* F. Post Interactions (Clean Single Horizontal Row) */}
         <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
