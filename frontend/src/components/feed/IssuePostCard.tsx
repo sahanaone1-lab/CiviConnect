@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from 'react'
+import { Heart } from 'lucide-react'
+import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { type FormEvent, useState, useRef, useLayoutEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
   BellPlus,
@@ -27,7 +29,7 @@ interface IssuePostCardProps {
   onToggleBookmark: (id: string) => void
   onToggleFollow: (id: string) => void
   onShare: (id: string) => void
-  onAddComment: (id: string, text: string) => void
+  onAddComment: (id: string, text: string) => Promise<boolean>
   onOpenDetails: (issue: CivicIssue) => void
 }
 
@@ -42,30 +44,42 @@ export function IssuePostCard({
   onOpenDetails,
 }: IssuePostCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const description = useRef<HTMLParagraphElement>(null)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const el = description.current
+    if (!el || isExpanded) return
+    const observer = new ResizeObserver(() =>
+      setClipped(el.scrollHeight > el.clientHeight + 1),
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isExpanded, issue.description])
   const [showComments, setShowComments] = useState(false)
   const [commentText, setCommentText] = useState('')
   const [copied, setCopied] = useState(false)
 
-  function handleShare() {
-    onShare(issue.id)
-    if (navigator.clipboard) {
-      navigator.clipboard
-        .writeText(`${window.location.origin}/explore?issue=${issue.ticketCode}`)
-        .catch(() => {})
+  const { toggleLike } = useCivicFeed()
+  async function handleShare() {
+    const url = window.location.origin + '/explore?issue=' + issue.ticketCode
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+      onShare(issue.id)
+    } catch {
+      window.prompt('Copy this issue link', url)
     }
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 2000)
   }
-
-  function handleCommentSubmit(e: FormEvent) {
+  async function handleCommentSubmit(e: FormEvent) {
     e.preventDefault()
     if (!commentText.trim()) return
-    onAddComment(issue.id, commentText.trim())
+    if (!(await onAddComment(issue.id, commentText.trim()))) return
     setCommentText('')
   }
 
   return (
-    <article className="border-b border-border bg-card px-4 py-4 transition-colors hover:bg-slate-50/45 sm:px-5">
+    <article className="border-b border-border bg-card px-4 py-4 transition-colors hover:bg-muted/45 sm:px-5">
       <div className="space-y-3">
         {/* A. Citizen Information */}
         <div className="flex items-start justify-between gap-2">
@@ -73,22 +87,24 @@ export function IssuePostCard({
             to={`/users/${issue.authorHandle.replace(/^@/, '')}`}
             className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <UserAvatar name={issue.authorName} size="md" />
+            <UserAvatar src={issue.avatar} name={issue.authorName} size="md" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-1.5 text-sm leading-tight">
-                <span className="truncate font-bold text-slate-900 hover:text-primary">
+                <span className="truncate font-bold text-foreground hover:text-primary">
                   {issue.authorName}
                 </span>
                 <span className="text-xs text-muted-foreground">·</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {issue.timeAgo}
+                  {issue.demo ? ' · Demo' : ''}
                 </span>
               </div>
               <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                <MapPin className="h-3 w-3 shrink-0 text-teal-600" aria-hidden="true" />
-                <span className="truncate">
-                  {issue.ward} · {issue.locality}
-                </span>
+                <MapPin
+                  className="h-3 w-3 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span className="truncate">{issue.locality}</span>
               </p>
             </div>
           </Link>
@@ -97,12 +113,14 @@ export function IssuePostCard({
             type="button"
             onClick={() => onToggleFollow(issue.id)}
             aria-pressed={issue.isFollowing}
-            title={issue.isFollowing ? 'Following updates' : 'Follow issue updates'}
+            title={
+              issue.isFollowing ? 'Following updates' : 'Follow issue updates'
+            }
             className={cn(
               'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
               issue.isFollowing
                 ? 'border-primary/25 bg-accent text-primary'
-                : 'border-border bg-card text-slate-600 hover:bg-muted hover:text-primary',
+                : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-primary',
             )}
           >
             {issue.isFollowing ? (
@@ -116,14 +134,14 @@ export function IssuePostCard({
           </button>
         </div>
 
-        {/* B. Issue Title (Strictly Single Line with Truncation) */}
+        {/* B. Issue Title (Open details) */}
         <button
           type="button"
           onClick={() => onOpenDetails(issue)}
           title={issue.title}
           className="block w-full min-w-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded"
         >
-          <h3 className="truncate text-[16px] font-bold leading-snug tracking-tight text-slate-900 transition-colors hover:text-primary">
+          <h3 className="text-[17px] font-bold leading-snug tracking-tight text-foreground transition-colors hover:text-primary">
             {issue.title}
           </h3>
         </button>
@@ -137,18 +155,21 @@ export function IssuePostCard({
           onClick={() => onOpenDetails(issue)}
         />
 
-        {/* D. Issue Description (1 Line Collapsed + Independent Read more / Show less) */}
+        {/* D. Issue Description (Expandable text) */}
         <div className="space-y-1">
-          <div className={cn(!isExpanded && 'flex items-baseline gap-1.5')}>
+          <div className={cn(!isExpanded && 'space-y-1')}>
             <p
+              ref={description}
               className={cn(
-                'text-sm leading-relaxed text-slate-700',
-                !isExpanded && 'min-w-0 flex-1 truncate',
+                'text-sm leading-relaxed text-foreground',
+                !isExpanded &&
+                  issue.description.length > 100 &&
+                  'min-w-0 flex-1 line-clamp-3',
               )}
             >
               {issue.description}
             </p>
-            {!isExpanded && (
+            {!isExpanded && clipped && (
               <button
                 type="button"
                 onClick={() => setIsExpanded(true)}
@@ -172,11 +193,14 @@ export function IssuePostCard({
         {/* E. Issue Metadata (shown on Explore / detail views; omitted on clean Homepage) */}
         {showMetadata && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
+            <span className="rounded-full bg-muted px-2.5 py-0.5 font-medium text-foreground">
               {issue.category}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-              <ShieldCheck className="h-3 w-3 text-primary" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <ShieldCheck
+                className="h-3 w-3 text-primary"
+                aria-hidden="true"
+              />
               {issue.department}
             </span>
             <PriorityBadge priority={issue.priority} />
@@ -195,7 +219,7 @@ export function IssuePostCard({
         )}
 
         {/* F. Post Interactions (Clean Single Horizontal Row) */}
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+        <div className="post-actions flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
           {/* 1. Primary Civic Action: "I'm affected too" */}
           <AffectedButton
             count={issue.affectedCount}
@@ -203,6 +227,15 @@ export function IssuePostCard({
             onToggle={() => onToggleAffected(issue.id)}
           />
 
+          <button
+            className="like"
+            aria-label="Like"
+            aria-pressed={issue.isLiked}
+            onClick={() => toggleLike(issue.id)}
+          >
+            <Heart size={17} fill={issue.isLiked ? 'currentColor' : 'none'} />
+            {issue.likeCount}
+          </button>
           {/* 2. Comment · 3. Share · 4. Bookmark */}
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <button
@@ -215,7 +248,7 @@ export function IssuePostCard({
                 'inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors',
                 showComments
                   ? 'bg-accent text-primary'
-                  : 'text-slate-600 hover:bg-muted hover:text-primary',
+                  : 'text-muted-foreground hover:bg-muted hover:text-primary',
               )}
             >
               <MessageSquare className="h-4 w-4" aria-hidden="true" />
@@ -230,8 +263,8 @@ export function IssuePostCard({
               className={cn(
                 'inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors',
                 copied
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'text-slate-600 hover:bg-muted hover:text-primary',
+                  ? 'bg-muted text-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-primary',
               )}
             >
               {copied ? (
@@ -248,13 +281,15 @@ export function IssuePostCard({
               type="button"
               onClick={() => onToggleBookmark(issue.id)}
               aria-pressed={issue.isBookmarked}
-              aria-label={issue.isBookmarked ? 'Remove bookmark' : 'Bookmark issue'}
+              aria-label={
+                issue.isBookmarked ? 'Remove bookmark' : 'Bookmark issue'
+              }
               title={issue.isBookmarked ? 'Bookmarked' : 'Bookmark'}
               className={cn(
                 'inline-flex cursor-pointer items-center justify-center rounded-full p-1.5 transition-colors',
                 issue.isBookmarked
-                  ? 'bg-indigo-50 text-primary'
-                  : 'text-slate-600 hover:bg-muted hover:text-primary',
+                  ? 'bg-muted text-primary'
+                  : 'text-muted-foreground hover:bg-muted hover:text-primary',
               )}
             >
               <Bookmark
@@ -267,7 +302,7 @@ export function IssuePostCard({
 
         {/* Inline Expandable Comments */}
         {showComments && (
-          <div className="space-y-3 rounded-xl border border-border bg-slate-50/75 p-3">
+          <div className="space-y-3 rounded-xl border border-border bg-muted/75 p-3">
             {issue.comments.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 No comments yet. Share an update or landmark detail below.
@@ -276,15 +311,20 @@ export function IssuePostCard({
               <div className="space-y-2.5">
                 {issue.comments.map((comment) => (
                   <div key={comment.id} className="flex items-start gap-2.5">
-                    <UserAvatar
-                      name={comment.authorName}
-                      size="sm"
-                      className="h-7 w-7 text-[10px]"
-                    />
+                    <Link to={'/users/' + comment.authorHandle}>
+                      <UserAvatar
+                        src={comment.avatar}
+                        name={comment.authorName}
+                        size="sm"
+                        className="h-7 w-7 text-[10px]"
+                      />
+                    </Link>
                     <div className="min-w-0 flex-1 rounded-xl bg-card px-3 py-2 text-xs shadow-[0_1px_1px_rgba(15,23,42,0.03)]">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-slate-900">
-                          {comment.authorName}
+                        <span className="font-semibold text-foreground">
+                          <Link to={'/users/' + comment.authorHandle}>
+                            {comment.authorName}
+                          </Link>
                         </span>
                         {comment.isAuthority && (
                           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
@@ -295,7 +335,7 @@ export function IssuePostCard({
                           · {comment.timeAgo}
                         </span>
                       </div>
-                      <p className="mt-1 leading-relaxed text-slate-700">
+                      <p className="mt-1 leading-relaxed text-foreground">
                         {comment.text}
                       </p>
                     </div>
@@ -304,13 +344,17 @@ export function IssuePostCard({
               </div>
             )}
 
-            <form onSubmit={handleCommentSubmit} className="flex items-center gap-2">
+            <form
+              onSubmit={handleCommentSubmit}
+              className="flex items-center gap-2"
+            >
               <input
                 type="text"
+                maxLength={1500}
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 placeholder="Add a helpful comment or local update..."
-                className="h-9 flex-1 rounded-full border border-border bg-card px-3.5 text-xs text-slate-900 placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                className="min-w-0 h-9 flex-1 rounded-full border border-border bg-card px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
               />
               <button
                 type="submit"

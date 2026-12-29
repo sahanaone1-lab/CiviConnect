@@ -1,265 +1,147 @@
 import {
   createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useMemo,
   useState,
+  useContext,
+  useEffect,
+  useCallback,
+  useRef,
+  type ReactNode,
 } from 'react'
-import {
-  CITIZEN_ACCOUNTS,
-  DEPARTMENT_BY_CATEGORY,
-  INITIAL_AFFECTED_BY_USERS,
-  INITIAL_CIVIC_ISSUES,
-  INITIAL_FOLLOWING_HANDLES,
-  INITIAL_NOTIFICATIONS,
-} from '@/utils/mockIssues'
 import type {
+  CitizenAccount,
+  DemoCase,
   ActivityNotification,
   AffectedUserEntry,
-  CitizenAccount,
   CivicIssue,
   NewIssueDraft,
 } from '@/types/issue'
-
-interface CivicFeedContextValue {
+import { api, readPhoto } from '@/utils/api'
+interface State {
+  me: CitizenAccount
+  staff: boolean
   issues: CivicIssue[]
   accounts: CitizenAccount[]
-  followingHandles: string[]
-  affectedByUsers: AffectedUserEntry[]
   notifications: ActivityNotification[]
-  unreadCount: number
-  bookmarkedCount: number
-  searchQuery: string
-  setSearchQuery: (q: string) => void
-  selectedIssue: CivicIssue | null
-  openIssueDetails: (issue: CivicIssue) => void
-  closeIssueDetails: () => void
-  toggleAffected: (id: string) => void
-  toggleBookmark: (id: string) => void
-  toggleFollow: (id: string) => void
-  toggleFollowUser: (handle: string) => void
-  incrementShare: (id: string) => void
-  addComment: (id: string, text: string) => void
-  addIssue: (draft: NewIssueDraft) => CivicIssue
-  markAllNotificationsRead: () => void
+  affectedByUsers: AffectedUserEntry[]
+  followingHandles: string[]
 }
 
-const CivicFeedContext = createContext<CivicFeedContextValue | null>(null)
-
-export function CivicFeedProvider({ children }: { children: ReactNode }) {
-  const [issues, setIssues] = useState<CivicIssue[]>(INITIAL_CIVIC_ISSUES)
-  const [followingHandles, setFollowingHandles] = useState<string[]>(
-    INITIAL_FOLLOWING_HANDLES,
-  )
-  const [affectedByUsers] = useState<AffectedUserEntry[]>(INITIAL_AFFECTED_BY_USERS)
-  const [notifications, setNotifications] =
-    useState<ActivityNotification[]>(INITIAL_NOTIFICATIONS)
+function useSession() {
+  const [state, set] = useState<State | null>()
+  const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null)
-
-  const selectedIssue = useMemo(
-    () => issues.find((item) => item.id === selectedIssueId) ?? null,
-    [issues, selectedIssueId],
-  )
-
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => n.unread).length,
-    [notifications],
-  )
-
-  const bookmarkedCount = useMemo(
-    () => issues.filter((item) => item.isBookmarked).length,
-    [issues],
-  )
-
-  const openIssueDetails = useCallback((issue: CivicIssue) => {
-    setSelectedIssueId(issue.id)
+  const [selected, setSelected] = useState('')
+  const sequence = useRef(0)
+  const refresh = useCallback(async () => {
+    const version = ++sequence.current
+    const next = await api<State | null>('state')
+    if (version === sequence.current) set(next)
   }, [])
-
-  const closeIssueDetails = useCallback(() => {
-    setSelectedIssueId(null)
-  }, [])
-
-  const toggleAffected = useCallback((id: string) => {
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item
-        const nextAffected = !item.isAffectedByMe
-        return {
-          ...item,
-          isAffectedByMe: nextAffected,
-          affectedCount: Math.max(0, item.affectedCount + (nextAffected ? 1 : -1)),
-        }
-      }),
-    )
-  }, [])
-
-  const toggleBookmark = useCallback((id: string) => {
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, isBookmarked: !item.isBookmarked } : item,
-      ),
-    )
-  }, [])
-
-  const toggleFollow = useCallback((id: string) => {
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, isFollowing: !item.isFollowing } : item,
-      ),
-    )
-  }, [])
-
-  const toggleFollowUser = useCallback((handle: string) => {
-    const clean = handle.replace(/^@/, '')
-    setFollowingHandles((prev) =>
-      prev.includes(clean)
-        ? prev.filter((item) => item !== clean)
-        : [...prev, clean],
-    )
-  }, [])
-
-  const incrementShare = useCallback((id: string) => {
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, shareCount: item.shareCount + 1 } : item,
-      ),
-    )
-  }, [])
-
-  const addComment = useCallback((id: string, text: string) => {
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item
-        return {
-          ...item,
-          comments: [
-            ...item.comments,
-            {
-              id: `c-${Date.now()}`,
-              authorName: 'Aarav Mehta',
-              ward: 'Ward 12',
-              timeAgo: 'Just now',
-              text,
-            },
-          ],
-        }
-      }),
-    )
-  }, [])
-
-  const addIssue = useCallback((draft: NewIssueDraft): CivicIssue => {
-    const uploadedImages = draft.images ?? []
-    if (uploadedImages.length === 0) {
-      throw new Error(
-        'Please upload at least one photograph of the issue before submitting your complaint.',
+  useEffect(() => {
+    const update = () =>
+      refresh().catch(() =>
+        setError('Could not load community data. Please retry.'),
       )
+    update()
+    window.addEventListener('focus', update)
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') update()
+    }, 30000)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', update)
     }
-
-    const newIssue: CivicIssue = {
-      id: `iss-${Date.now()}`,
-      ticketCode: `CC-2026-${Math.floor(1500 + Math.random() * 499)}`,
-      authorName: 'Aarav Mehta',
-      authorHandle: '@aarav_w12',
-      ward: 'Ward 12',
-      locality: draft.locality,
-      timeAgo: 'Just now',
-      createdAtMs: Date.now(),
-      category: draft.category,
-      priority: 'medium',
-      status: 'reported',
-      department: DEPARTMENT_BY_CATEGORY[draft.category],
-      title: draft.title,
-      description: draft.description,
-      imageUrl: uploadedImages[0]?.url,
-      imageAlt: uploadedImages[0]?.alt,
-      images: uploadedImages.length > 0 ? uploadedImages : undefined,
-      affectedCount: 1,
-      isAffectedByMe: true,
-      isBookmarked: false,
-      isFollowing: true,
-      isMine: true,
-      shareCount: 0,
-      feedBucket: 'both',
-      distanceKm: 0.2,
-      comments: [],
-      updates: [
+  }, [refresh])
+  async function mutate(path: string, body: unknown = {}) {
+    try {
+      await api(path, body)
+      await refresh()
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    }
+  }
+  const act = (id: string, kind: string, text?: string) =>
+    mutate('reports/' + id, { kind, text })
+  const issues = state?.issues ?? []
+  const notifications = state?.notifications ?? []
+  return {
+    ready: state !== undefined,
+    authenticated: !!state,
+    me: state?.me!,
+    staff: state?.staff,
+    error,
+    setError,
+    refresh,
+    mutate,
+    issues,
+    notifications,
+    accounts: state?.accounts ?? [],
+    followingHandles: state?.followingHandles ?? [],
+    affectedByUsers: state?.affectedByUsers ?? [],
+    unreadCount: notifications.filter((n) => n.unread).length,
+    bookmarkedCount: issues.filter((i) => i.isBookmarked).length,
+    searchQuery,
+    setSearchQuery,
+    selectedIssue: issues.find((i) => i.id === selected) ?? null,
+    openIssueDetails: (i: CivicIssue) => setSelected(i.id),
+    closeIssueDetails: () => setSelected(''),
+    toggleLike: (id: string) => act(id, 'like'),
+    toggleAffected: (id: string) => act(id, 'affected'),
+    toggleFollow: (id: string) => act(id, 'follow'),
+    toggleBookmark: (id: string) => act(id, 'bookmark'),
+    incrementShare: (id: string) => act(id, 'share'),
+    addComment: (id: string, text: string) => act(id, 'comment', text),
+    toggleFollowUser: (handle: string) => mutate('follow/' + handle),
+    markAllNotificationsRead: () => mutate('read'),
+    async addIssue(draft: NewIssueDraft) {
+      const images = await Promise.all(
+        (draft.images ?? []).map(async (i) =>
+          readPhoto(await (await fetch(i.url)).blob()),
+        ),
+      )
+      const ticket = await api<{ ticketCode: string; demo?: DemoCase }>(
+        'reports',
         {
-          id: `u-${Date.now()}`,
-          status: 'reported',
-          label: 'Issue reported',
-          detail: 'Added locally to the CivicConnect feed (awaiting backend API integration).',
-          department: 'CivicConnect Intake',
-          timestamp: 'Just now',
+          ...draft,
+          images,
         },
-      ],
-    }
-
-    setIssues((prev) => [newIssue, ...prev])
-    return newIssue
-  }, [])
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
-  }, [])
-
-  const value = useMemo(
-    () => ({
-      issues,
-      accounts: CITIZEN_ACCOUNTS,
-      followingHandles,
-      affectedByUsers,
-      notifications,
-      unreadCount,
-      bookmarkedCount,
-      searchQuery,
-      setSearchQuery,
-      selectedIssue,
-      openIssueDetails,
-      closeIssueDetails,
-      toggleAffected,
-      toggleBookmark,
-      toggleFollow,
-      toggleFollowUser,
-      incrementShare,
-      addComment,
-      addIssue,
-      markAllNotificationsRead,
-    }),
-    [
-      issues,
-      followingHandles,
-      affectedByUsers,
-      notifications,
-      unreadCount,
-      bookmarkedCount,
-      searchQuery,
-      selectedIssue,
-      openIssueDetails,
-      closeIssueDetails,
-      toggleAffected,
-      toggleBookmark,
-      toggleFollow,
-      toggleFollowUser,
-      incrementShare,
-      addComment,
-      addIssue,
-      markAllNotificationsRead,
-    ],
-  )
-
+      )
+      await refresh().catch(() => setError('Saved. Refresh to see the report.'))
+      return ticket
+    },
+  }
+}
+const Context = createContext<ReturnType<typeof useSession> | null>(null)
+export function CivicFeedProvider({ children }: { children: ReactNode }) {
+  const value = useSession()
   return (
-    <CivicFeedContext.Provider value={value}>
+    <Context.Provider value={value}>
+      {value.error && (
+        <div
+          role="alert"
+          className="fixed bottom-20 inset-x-4 z-[100] mx-auto w-fit rounded-xl bg-secondary text-white p-4"
+        >
+          {value.error}{' '}
+          <button
+            className="underline"
+            onClick={() => {
+              value.setError('')
+              value.refresh().catch(() => value.setError('Server unavailable.'))
+            }}
+          >
+            Retry
+          </button>{' '}
+          <button onClick={() => value.setError('')}>Dismiss</button>
+        </div>
+      )}
       {children}
-    </CivicFeedContext.Provider>
+    </Context.Provider>
   )
 }
-
 export function useCivicFeed() {
-  const ctx = useContext(CivicFeedContext)
-  if (!ctx) {
-    throw new Error('useCivicFeed must be used inside CivicFeedProvider')
-  }
+  const ctx = useContext(Context)
+  if (!ctx) throw Error('Missing feed provider')
   return ctx
 }

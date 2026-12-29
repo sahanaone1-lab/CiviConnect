@@ -28,12 +28,12 @@ function ImageTile({
     return (
       <div
         className={cn(
-          'flex h-full w-full flex-col items-center justify-center gap-1 bg-slate-100 text-muted-foreground',
+          'flex h-full w-full flex-col items-center justify-center gap-1 bg-muted text-muted-foreground',
           className,
         )}
       >
-        <ImageOff className="h-5 w-5 text-slate-400" aria-hidden="true" />
-        <span className="text-[11px] font-medium text-slate-500">
+        <ImageOff className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+        <span className="text-[11px] font-medium text-muted-foreground">
           Image unavailable
         </span>
       </div>
@@ -41,7 +41,7 @@ function ImageTile({
   }
 
   return (
-    <div className={cn('relative h-full w-full overflow-hidden bg-slate-100', className)}>
+    <div className={cn('relative h-full w-full overflow-hidden bg-muted', className)}>
       <img
         src={image.url}
         alt={image.alt}
@@ -50,7 +50,7 @@ function ImageTile({
         className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.015]"
       />
       {overlayCount !== undefined && overlayCount > 0 && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-lg font-bold text-white backdrop-blur-[1px]">
+        <div className="absolute inset-0 flex items-center justify-center bg-secondary/55 text-lg font-bold text-white backdrop-blur-[1px]">
           +{overlayCount}
         </div>
       )}
@@ -84,14 +84,14 @@ export function IssueImageGallery({
         <div
           aria-label="Image unavailable"
           className={cn(
-            'flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-50 via-slate-100/80 to-accent/25 text-muted-foreground',
+            'flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-primary via-primary/80 to-accent/25 text-muted-foreground',
             compact ? 'aspect-[16/9]' : 'aspect-[16/8]',
           )}
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/90 text-slate-400 shadow-xs ring-1 ring-border/60">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/90 text-muted-foreground shadow-xs ring-1 ring-border/60">
             <ImageOff className="h-5 w-5" aria-hidden="true" />
           </div>
-          <span className="px-3 text-center text-xs font-medium text-slate-500">
+          <span className="px-3 text-center text-xs font-medium text-muted-foreground">
             Image unavailable
           </span>
         </div>
@@ -139,7 +139,7 @@ export function IssueImageGallery({
   })()
 
   const wrapperClass = cn(
-    'block w-full overflow-hidden rounded-none border border-border bg-slate-100',
+    'block w-full overflow-hidden rounded-xl border border-border bg-muted',
     onClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     className,
   )

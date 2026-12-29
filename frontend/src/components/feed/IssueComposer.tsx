@@ -124,7 +124,7 @@ export function IssueComposer({
 
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-foreground">
               What&apos;s happening in your area?
             </h2>
             <span className="text-[11px] font-medium text-muted-foreground">
@@ -137,7 +137,7 @@ export function IssueComposer({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Short issue headline (optional)"
-            className="w-full rounded-lg border border-transparent bg-transparent px-1 py-1 text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-border focus:bg-slate-50/70 focus:px-2.5 focus:outline-none"
+            className="w-full rounded-lg border border-transparent bg-transparent px-1 py-1 text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-border focus:bg-muted/70 focus:px-2.5 focus:outline-none"
           />
 
           <textarea
@@ -145,12 +145,12 @@ export function IssueComposer({
             onChange={(e) => setDescription(e.target.value)}
             rows={defaultExpanded ? 4 : 2}
             placeholder="Describe the civic issue, exact landmark, and how it affects residents..."
-            className="w-full resize-none rounded-lg border border-transparent bg-transparent px-1 py-1 text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-border focus:bg-slate-50/70 focus:px-2.5 focus:outline-none"
+            className="w-full resize-none rounded-lg border border-transparent bg-transparent px-1 py-1 text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-border focus:bg-muted/70 focus:px-2.5 focus:outline-none"
           />
 
           {/* Local photo preview */}
           {imagePreview && (
-            <div className="relative overflow-hidden rounded-xl border border-border bg-slate-100">
+            <div className="relative overflow-hidden rounded-xl border border-border bg-muted">
               <img
                 src={imagePreview}
                 alt={imageName ?? 'Attached civic issue preview'}
@@ -160,7 +160,7 @@ export function IssueComposer({
                 type="button"
                 onClick={clearPhoto}
                 aria-label="Remove attached photo"
-                className="absolute right-2 top-2 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-slate-900/75 text-white transition-colors hover:bg-slate-900"
+                className="absolute right-2 top-2 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-secondary/75 text-white transition-colors hover:bg-secondary"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -169,14 +169,14 @@ export function IssueComposer({
 
           {/* Optional location / category selectors */}
           {(showLocation || showCategory) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-slate-50/75 p-2.5">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-muted/75 p-2.5">
               {showCategory && (
-                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                  <Tag className="h-3.5 w-3.5 text-teal-600" />
+                <label className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                  <Tag className="h-3.5 w-3.5 text-primary" />
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as IssueCategory)}
-                    className="rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-slate-800 focus:border-primary focus:outline-none"
+                    className="rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
                   >
                     {CATEGORY_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -188,14 +188,14 @@ export function IssueComposer({
               )}
 
               {showLocation && (
-                <label className="flex min-w-[180px] flex-1 items-center gap-1.5 text-xs font-medium text-slate-700">
+                <label className="flex min-w-[180px] flex-1 items-center gap-1.5 text-xs font-medium text-foreground">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
                   <input
                     type="text"
                     value={locality}
                     onChange={(e) => setLocality(e.target.value)}
                     placeholder="Ward or street landmark"
-                    className="w-full rounded-md border border-border bg-card px-2 py-1 text-xs text-slate-800 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground focus:border-primary focus:outline-none"
                   />
                 </label>
               )}
@@ -204,13 +204,13 @@ export function IssueComposer({
 
           {/* Confirmation / Validation messages */}
           {photoError && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            <p className="rounded-lg bg-muted px-3 py-2 text-xs font-medium text-foreground">
               {photoError}
             </p>
           )}
           {justPosted && (
-            <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs font-medium text-foreground">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
               Posted to the local CivicConnect feed (demo state only).
             </div>
           )}
@@ -241,7 +241,7 @@ export function IssueComposer({
                   'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors',
                   showLocation
                     ? 'bg-accent text-primary'
-                    : 'text-slate-600 hover:bg-muted hover:text-slate-900',
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 <MapPin className="h-4 w-4" />
@@ -254,8 +254,8 @@ export function IssueComposer({
                 className={cn(
                   'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors',
                   showCategory
-                    ? 'bg-teal-50 text-teal-800'
-                    : 'text-slate-600 hover:bg-muted hover:text-slate-900',
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 <Tag className="h-4 w-4" />

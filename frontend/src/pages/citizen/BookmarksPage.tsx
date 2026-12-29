@@ -20,11 +20,11 @@ export function BookmarksPage() {
   return (
     <div className="flex flex-col">
       <div className="sticky top-14 z-20 border-b border-border bg-card/90 px-4 py-3.5 backdrop-blur-md sm:px-5 md:top-0">
-        <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+        <h1 className="text-lg font-extrabold tracking-tight text-foreground">
           Bookmarks
         </h1>
         <p className="text-xs text-muted-foreground">
-          {saved.length} saved civic {saved.length === 1 ? 'issue' : 'issues'} · Stored in demo state
+          {saved.length} saved civic {saved.length === 1 ? 'issue' : 'issues'}
         </p>
       </div>
 
@@ -34,11 +34,12 @@ export function BookmarksPage() {
             <Bookmark className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-base font-bold text-slate-900">
+            <p className="text-base font-bold text-foreground">
               No saved issues yet
             </p>
             <p className="max-w-xs text-sm text-muted-foreground">
-              Tap the bookmark icon on any civic issue post to keep track of it here.
+              Tap the bookmark icon on any civic issue post to keep track of it
+              here.
             </p>
           </div>
           <Button asChild size="sm" className="mt-1 rounded-full">

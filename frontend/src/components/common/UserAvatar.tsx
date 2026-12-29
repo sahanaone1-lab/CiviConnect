@@ -1,6 +1,7 @@
 import { cn } from '@/utils/cn'
 
 interface UserAvatarProps {
+  src?: string
   name?: string
   initials?: string
   size?: 'sm' | 'md' | 'lg'
@@ -21,6 +22,7 @@ function getInitials(name: string): string {
 }
 
 export function UserAvatar({
+  src,
   name = 'Citizen User',
   initials,
   size = 'md',
@@ -28,12 +30,24 @@ export function UserAvatar({
 }: UserAvatarProps) {
   const displayInitials = initials ?? getInitials(name)
 
+  if (src)
+    return (
+      <img
+        src={src}
+        alt={name}
+        className={cn(
+          'rounded-full shrink-0 object-cover',
+          SIZE_CLASSES[size],
+          className,
+        )}
+      />
+    )
   return (
     <div
       role="img"
       aria-label={name}
       className={cn(
-        'inline-flex shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-primary to-teal-600 font-semibold text-white ring-2 ring-white shadow-xs',
+        'inline-flex shrink-0 select-none items-center justify-center rounded-full bg-primary font-semibold text-white ring-2 ring-white shadow-xs',
         SIZE_CLASSES[size],
         className,
       )}

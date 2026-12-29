@@ -13,9 +13,9 @@ interface StatCardProps {
 
 const TONE_STYLES: Record<NonNullable<StatCardProps['tone']>, string> = {
   primary: 'bg-primary/10 text-primary',
-  teal: 'bg-teal-50 text-teal-700',
-  amber: 'bg-amber-50 text-amber-700',
-  emerald: 'bg-emerald-50 text-emerald-700',
+  teal: 'bg-muted text-foreground',
+  amber: 'bg-muted text-foreground',
+  emerald: 'bg-muted text-foreground',
 }
 
 export function StatCard({
@@ -38,7 +38,7 @@ export function StatCard({
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {label}
           </p>
-          <p className="text-2xl font-bold tracking-tight text-slate-900">
+          <p className="text-2xl font-bold tracking-tight text-foreground">
             {value}
           </p>
           {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

@@ -42,7 +42,7 @@ export function MyComplaintsPage() {
       <div className="sticky top-14 z-20 border-b border-border bg-card/90 backdrop-blur-md md:top-0">
         <div className="flex items-center justify-between gap-3 px-4 pt-3.5 sm:px-5">
           <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-lg font-extrabold tracking-tight text-foreground">
               My Complaints
             </h1>
             <p className="text-xs text-muted-foreground">
@@ -72,7 +72,7 @@ export function MyComplaintsPage() {
               className={cn(
                 'relative cursor-pointer py-3 text-center text-sm transition-colors hover:bg-muted/60',
                 tab === item.key
-                  ? 'font-bold text-slate-950'
+                  ? 'font-bold text-foreground'
                   : 'font-medium text-muted-foreground',
               )}
             >
@@ -87,11 +87,12 @@ export function MyComplaintsPage() {
 
       {myIssues.length === 0 ? (
         <div className="px-6 py-16 text-center">
-          <p className="text-sm font-semibold text-slate-900">
+          <p className="text-sm font-semibold text-foreground">
             No complaints in this view
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Report an issue from the Home composer or Report page to see it here.
+            Report an issue from the Home composer or Report page to see it
+            here.
           </p>
         </div>
       ) : (

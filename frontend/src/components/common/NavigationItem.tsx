@@ -20,8 +20,8 @@ export function NavigationItem({ item, onNavigate }: NavigationItemProps) {
           isActive
             ? 'bg-primary text-primary-foreground shadow-sm'
             : item.highlight
-              ? 'bg-secondary/10 text-teal-800 hover:bg-secondary/18'
-              : 'text-slate-700 hover:bg-muted hover:text-slate-950',
+              ? 'bg-secondary/10 text-foreground hover:bg-secondary/18'
+              : 'text-foreground hover:bg-muted hover:text-foreground',
         )
       }
     >
@@ -34,8 +34,8 @@ export function NavigationItem({ item, onNavigate }: NavigationItemProps) {
                 isActive
                   ? 'text-primary-foreground'
                   : item.highlight
-                    ? 'text-teal-700'
-                    : 'text-slate-500 group-hover:text-slate-800',
+                    ? 'text-foreground'
+                    : 'text-muted-foreground group-hover:text-foreground',
               )}
             />
             <span className="truncate">{item.label}</span>
@@ -46,7 +46,7 @@ export function NavigationItem({ item, onNavigate }: NavigationItemProps) {
                 'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold',
                 isActive
                   ? 'bg-white/20 text-white'
-                  : 'bg-teal-600 text-white',
+                  : 'bg-primary text-white',
               )}
             >
               {item.badge}

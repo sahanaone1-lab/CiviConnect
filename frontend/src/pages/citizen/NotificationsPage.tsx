@@ -2,6 +2,7 @@ import {
   CheckCheck,
   CheckCircle2,
   Hand,
+  Heart,
   Megaphone,
   MessageSquare,
 } from 'lucide-react'
@@ -10,15 +11,17 @@ import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
 
 const ICON_MAP = {
-  affected: { icon: Hand, className: 'bg-teal-50 text-teal-700' },
-  comment: { icon: MessageSquare, className: 'bg-indigo-50 text-primary' },
-  status: { icon: CheckCircle2, className: 'bg-emerald-50 text-emerald-700' },
-  announcement: { icon: Megaphone, className: 'bg-amber-50 text-amber-700' },
+  like: { icon: Heart, className: 'bg-muted text-primary' },
+  affected: { icon: Hand, className: 'bg-muted text-foreground' },
+  comment: { icon: MessageSquare, className: 'bg-muted text-primary' },
+  status: { icon: CheckCircle2, className: 'bg-muted text-foreground' },
+  announcement: { icon: Megaphone, className: 'bg-muted text-foreground' },
 }
 
 export function NotificationsPage() {
   const {
     notifications,
+    mutate,
     unreadCount,
     issues,
     openIssueDetails,
@@ -29,7 +32,7 @@ export function NotificationsPage() {
     <div className="flex flex-col">
       <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 py-3.5 backdrop-blur-md sm:px-5 md:top-0">
         <div>
-          <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-lg font-extrabold tracking-tight text-foreground">
             Notifications
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -66,9 +69,10 @@ export function NotificationsPage() {
               type="button"
               onClick={() => {
                 if (linkedIssue) openIssueDetails(linkedIssue)
+                if (item.unread) void mutate('read/' + item.id)
               }}
               className={cn(
-                'flex w-full cursor-pointer items-start gap-3.5 px-4 py-4 text-left transition-colors hover:bg-slate-50/80 sm:px-5',
+                'flex w-full cursor-pointer items-start gap-3.5 px-4 py-4 text-left transition-colors hover:bg-muted/80 sm:px-5',
                 item.unread ? 'bg-accent/25' : 'bg-card',
               )}
             >
@@ -82,18 +86,20 @@ export function NotificationsPage() {
               </div>
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-slate-900">
+                  <p className="text-sm font-semibold text-foreground">
                     {item.title}
                   </p>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span className="shrink-0 text-xs text-muted-foreground max-w-[42%]">
                     {item.timeAgo}
                   </span>
                 </div>
-                <p className="text-sm text-slate-600">{item.description}</p>
+                <p className="text-sm text-muted-foreground">
+                  {item.description}
+                </p>
               </div>
               {item.unread && (
                 <span
-                  className="mt-2 h-2 w-2 shrink-0 rounded-full bg-teal-600"
+                  className="mt-2 h-2 w-2 shrink-0 rounded-full bg-primary"
                   aria-label="Unread"
                 />
               )}

@@ -1,5 +1,12 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { CivicFeedProvider } from '@/hooks/useCivicFeed'
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  Navigate,
+  Outlet,
+  useLocation,
+} from 'react-router-dom'
+import { CivicFeedProvider, useCivicFeed } from '@/hooks/useCivicFeed'
 import { AppLayout } from '@/layouts/AppLayout'
 import { PublicLayout } from '@/layouts/PublicLayout'
 import { LandingPage } from '@/pages/LandingPage'
@@ -19,6 +26,15 @@ import { UserProfilePage } from '@/pages/citizen/UserProfilePage'
 import { MunicipalComplaintsPage } from '@/pages/municipal/MunicipalComplaintsPage'
 import { MunicipalDashboardPage } from '@/pages/municipal/MunicipalDashboardPage'
 
+function Gate({ staff = false }: { staff?: boolean }) {
+  const { ready, authenticated, staff: allowed } = useCivicFeed()
+  const { pathname, search } = useLocation()
+  if (!ready) return <p className="p-10">Connecting…</p>
+  if (!authenticated)
+    return <Navigate replace to="/login" state={{ from: pathname + search }} />
+  if (staff && !allowed) return <Navigate replace to="/dashboard" />
+  return <Outlet />
+}
 export function AppRouter() {
   return (
     <CivicFeedProvider>
@@ -32,44 +48,50 @@ export function AppRouter() {
           </Route>
 
           {/* Citizen Social-Feed Routes */}
-          <Route element={<AppLayout feedMode />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/explore" element={<ExplorePage />} />
-            <Route path="/my-complaints" element={<MyComplaintsPage />} />
-            <Route path="/bookmarks" element={<BookmarksPage />} />
-            <Route path="/report" element={<ReportIssuePage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/municipal-updates" element={<MunicipalUpdatesPage />} />
-            <Route path="/profile" element={<ProfilePage section="reports" />} />
-            <Route
-              path="/profile/reports"
-              element={<ProfilePage section="reports" />}
-            />
-            <Route
-              path="/profile/affected"
-              element={<ProfilePage section="affected" />}
-            />
-            <Route
-              path="/profile/following"
-              element={<ProfilePage section="following" />}
-            />
-            <Route path="/users/:handle" element={<UserProfilePage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+          <Route element={<Gate />}>
+            <Route element={<AppLayout feedMode />}>
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/explore" element={<ExplorePage />} />
+              <Route path="/my-complaints" element={<MyComplaintsPage />} />
+              <Route path="/bookmarks" element={<BookmarksPage />} />
+              <Route path="/report" element={<ReportIssuePage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route
+                path="/municipal-updates"
+                element={<MunicipalUpdatesPage />}
+              />
+              <Route
+                path="/profile"
+                element={<ProfilePage section="reports" />}
+              />
+              <Route
+                path="/profile/reports"
+                element={<ProfilePage section="reports" />}
+              />
+              <Route
+                path="/profile/affected"
+                element={<ProfilePage section="affected" />}
+              />
+              <Route
+                path="/profile/following"
+                element={<ProfilePage section="following" />}
+              />
+              <Route path="/users/:handle" element={<UserProfilePage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </Route>
           </Route>
-
-          {/* Municipal Authority Routes */}
-          <Route element={<AppLayout showRightPanel={false} />}>
-            <Route
-              path="/municipal/dashboard"
-              element={<MunicipalDashboardPage />}
-            />
-            <Route
-              path="/municipal/complaints"
-              element={<MunicipalComplaintsPage />}
-            />
+          <Route element={<Gate staff />}>
+            <Route element={<AppLayout showRightPanel={false} />}>
+              <Route
+                path="/municipal/dashboard"
+                element={<MunicipalDashboardPage />}
+              />
+              <Route
+                path="/municipal/complaints"
+                element={<MunicipalComplaintsPage />}
+              />
+            </Route>
           </Route>
-
-          {/* Fallback */}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>

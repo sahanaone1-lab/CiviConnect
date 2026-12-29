@@ -29,7 +29,7 @@ export function SearchBar({
         onChange={(e) => onChange?.(e.target.value)}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        className="h-10 rounded-full border-slate-200 bg-slate-100/80 pl-10 pr-4 text-sm shadow-none transition-all focus-visible:bg-white"
+        className="h-10 rounded-full border-border bg-muted/80 pl-10 pr-4 text-sm shadow-none transition-all focus-visible:bg-white"
       />
     </div>
   )
