@@ -82,16 +82,17 @@ export function IssueImageGallery({
     if (resolved.length === 0) {
       return (
         <div
+          aria-label="Image unavailable"
           className={cn(
-            'flex w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-50 via-slate-100/80 to-accent/30 text-muted-foreground',
-            compact ? 'aspect-[16/9]' : 'aspect-[16/7]',
+            'flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-50 via-slate-100/80 to-accent/25 text-muted-foreground',
+            compact ? 'aspect-[16/9]' : 'aspect-[16/8]',
           )}
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/90 text-slate-400 shadow-xs">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/90 text-slate-400 shadow-xs ring-1 ring-border/60">
             <ImageOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <span className="px-3 text-center text-xs font-medium text-slate-500">
-            No photo attached{categoryLabel ? ` · ${categoryLabel}` : ''}
+            Image unavailable
           </span>
         </div>
       )
@@ -138,7 +139,7 @@ export function IssueImageGallery({
   })()
 
   const wrapperClass = cn(
-    'block w-full overflow-hidden rounded-2xl border border-border bg-slate-100',
+    'block w-full overflow-hidden rounded-none border border-border bg-slate-100',
     onClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     className,
   )

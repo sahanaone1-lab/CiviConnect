@@ -151,6 +151,12 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
 
   const addIssue = useCallback((draft: NewIssueDraft): CivicIssue => {
     const uploadedImages = draft.images ?? []
+    if (uploadedImages.length === 0) {
+      throw new Error(
+        'Please upload at least one photograph of the issue before submitting your complaint.',
+      )
+    }
+
     const newIssue: CivicIssue = {
       id: `iss-${Date.now()}`,
       ticketCode: `CC-2026-${Math.floor(1500 + Math.random() * 499)}`,

@@ -35,20 +35,39 @@ export function IssueComposer({
   const [showCategory, setShowCategory] = useState(defaultExpanded)
   const [imagePreview, setImagePreview] = useState<string | undefined>()
   const [imageName, setImageName] = useState<string | undefined>()
+  const [photoError, setPhotoError] = useState<string | undefined>()
   const [justPosted, setJustPosted] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const canSubmit = description.trim().length > 0 || title.trim().length > 0
+  const canSubmit =
+    (description.trim().length > 0 || title.trim().length > 0) && Boolean(imagePreview)
 
   function handlePhotoChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+
+    const validType =
+      ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+      /\.(jpe?g|png|webp)$/i.test(file.name)
+    if (!validType) {
+      setPhotoError('Only JPG, JPEG, PNG, and WEBP images are supported.')
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPhotoError('Image must be 5 MB or smaller.')
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+
     const localUrl = URL.createObjectURL(file)
     setImagePreview(localUrl)
     setImageName(file.name)
+    setPhotoError(undefined)
   }
 
   function clearPhoto() {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
     setImagePreview(undefined)
     setImageName(undefined)
     if (fileInputRef.current) fileInputRef.current.value = ''
@@ -56,6 +75,12 @@ export function IssueComposer({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!imagePreview) {
+      setPhotoError(
+        'Please upload at least one photograph of the issue before submitting your complaint.',
+      )
+      return
+    }
     if (!canSubmit) return
 
     const derivedTitle =
@@ -177,7 +202,12 @@ export function IssueComposer({
             </div>
           )}
 
-          {/* Confirmation message */}
+          {/* Confirmation / Validation messages */}
+          {photoError && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {photoError}
+            </p>
+          )}
           {justPosted && (
             <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -191,7 +221,7 @@ export function IssueComposer({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                 onChange={handlePhotoChange}
                 className="sr-only"
               />

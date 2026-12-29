@@ -15,6 +15,11 @@ import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
 import type { IssueCategory, IssueImage } from '@/types/issue'
 
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const ALLOWED_EXTENSION_RE = /\.(jpe?g|png|webp)$/i
+const MAX_FILE_SIZE_MB = 5
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+
 const REPORT_CATEGORIES: Array<{ label: string; value: IssueCategory }> = [
   { label: 'Road Damage & Potholes', value: 'Roads & Potholes' },
   { label: 'Garbage & Sanitation', value: 'Garbage & Sanitation' },
@@ -25,10 +30,20 @@ const REPORT_CATEGORIES: Array<{ label: string; value: IssueCategory }> = [
   { label: 'Other Civic Issue', value: 'Other' },
 ]
 
+interface UploadedPhoto extends IssueImage {
+  sizeLabel: string
+}
+
 interface FormErrors {
   title?: string
   description?: string
   locality?: string
+  photos?: string
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export function ReportIssuePage() {
@@ -40,7 +55,7 @@ export function ReportIssuePage() {
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<IssueCategory>('Roads & Potholes')
   const [locality, setLocality] = useState('')
-  const [photos, setPhotos] = useState<IssueImage[]>([])
+  const [photos, setPhotos] = useState<UploadedPhoto[]>([])
   const [errors, setErrors] = useState<FormErrors>({})
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null)
 
@@ -48,17 +63,52 @@ export function ReportIssuePage() {
     const files = Array.from(e.target.files ?? [])
     if (files.length === 0) return
 
-    const nextPhotos: IssueImage[] = files.map((file) => ({
-      url: URL.createObjectURL(file),
-      alt: file.name,
+    const validPhotos: UploadedPhoto[] = []
+    const rejectedMessages: string[] = []
+
+    for (const file of files) {
+      const hasValidType =
+        ALLOWED_IMAGE_TYPES.includes(file.type) || ALLOWED_EXTENSION_RE.test(file.name)
+
+      if (!hasValidType) {
+        rejectedMessages.push(
+          `"${file.name}" is unsupported. Only JPG, JPEG, PNG, and WEBP images are allowed.`,
+        )
+        continue
+      }
+
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        rejectedMessages.push(
+          `"${file.name}" exceeds the ${MAX_FILE_SIZE_MB} MB maximum file size.`,
+        )
+        continue
+      }
+
+      validPhotos.push({
+        url: URL.createObjectURL(file),
+        alt: file.name,
+        sizeLabel: formatFileSize(file.size),
+      })
+    }
+
+    if (validPhotos.length > 0) {
+      setPhotos((prev) => [...prev, ...validPhotos])
+    }
+
+    setErrors((prev) => ({
+      ...prev,
+      photos: rejectedMessages.length > 0 ? rejectedMessages.join(' ') : undefined,
     }))
 
-    setPhotos((prev) => [...prev, ...nextPhotos])
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   function removePhoto(index: number) {
-    setPhotos((prev) => prev.filter((_, i) => i !== index))
+    setPhotos((prev) => {
+      const target = prev[index]
+      if (target) URL.revokeObjectURL(target.url)
+      return prev.filter((_, i) => i !== index)
+    })
   }
 
   function validate(): boolean {
@@ -73,6 +123,10 @@ export function ReportIssuePage() {
     if (locality.trim().length < 3) {
       nextErrors.locality = 'Please enter the street name, ward, or nearest landmark.'
     }
+    if (photos.length === 0) {
+      nextErrors.photos =
+        'Please upload at least one photograph of the issue before submitting your complaint.'
+    }
     setErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
   }
@@ -81,20 +135,30 @@ export function ReportIssuePage() {
     e.preventDefault()
     if (!validate()) return
 
-    const created = addIssue({
-      title: title.trim(),
-      description: description.trim(),
-      category,
-      locality: locality.trim(),
-      images: photos,
-    })
+    try {
+      const created = addIssue({
+        title: title.trim(),
+        description: description.trim(),
+        category,
+        locality: locality.trim(),
+        images: photos.map(({ url, alt }) => ({ url, alt })),
+      })
 
-    setSubmittedTicket(created.ticketCode)
-    setTitle('')
-    setDescription('')
-    setLocality('')
-    setPhotos([])
-    setErrors({})
+      setSubmittedTicket(created.ticketCode)
+      setTitle('')
+      setDescription('')
+      setLocality('')
+      setPhotos([])
+      setErrors({})
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        photos:
+          err instanceof Error
+            ? err.message
+            : 'Please upload at least one photograph of the issue before submitting your complaint.',
+      }))
+    }
   }
 
   return (
@@ -116,7 +180,7 @@ export function ReportIssuePage() {
             Report an Issue
           </h1>
           <p className="text-xs text-muted-foreground">
-            Submit a structured civic complaint with photos and location details.
+            Submit a structured civic complaint with mandatory photographic evidence.
           </p>
         </div>
       </div>
@@ -132,11 +196,15 @@ export function ReportIssuePage() {
                   <p className="font-bold">Report submitted successfully</p>
                   <p className="mt-0.5 text-xs text-emerald-800">
                     Ticket <span className="font-mono font-semibold">#{submittedTicket}</span>{' '}
-                    has been added to your local feed and My Reports list.
+                    and its photo evidence have been added to your feed and My Reports list.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button asChild size="sm" className="rounded-full bg-emerald-700 hover:bg-emerald-800">
+                  <Button
+                    asChild
+                    size="sm"
+                    className="rounded-full bg-emerald-700 hover:bg-emerald-800"
+                  >
                     <Link to="/profile">View in My Reports</Link>
                   </Button>
                   <Button
@@ -179,7 +247,7 @@ export function ReportIssuePage() {
             />
             {errors.title && (
               <p className="flex items-center gap-1 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5" />
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {errors.title}
               </p>
             )}
@@ -234,7 +302,7 @@ export function ReportIssuePage() {
               </div>
               {errors.locality && (
                 <p className="flex items-center gap-1 text-xs font-medium text-red-600">
-                  <AlertCircle className="h-3.5 w-3.5" />
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                   {errors.locality}
                 </p>
               )}
@@ -266,32 +334,36 @@ export function ReportIssuePage() {
             />
             {errors.description && (
               <p className="flex items-center gap-1 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5" />
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {errors.description}
               </p>
             )}
           </div>
 
-          {/* Multiple Photographs Upload */}
+          {/* Mandatory Photo Evidence Upload */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-sm font-semibold text-slate-900">
-                Photographs{' '}
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="report-photos"
+                className="block text-sm font-semibold text-slate-900"
+              >
+                Photo Evidence <span className="text-red-600">*</span>{' '}
                 <span className="text-xs font-normal text-muted-foreground">
-                  (Optional · Multiple allowed)
+                  (At least 1 required · Multiple allowed)
                 </span>
               </label>
               {photos.length > 0 && (
-                <span className="text-xs font-medium text-teal-700">
-                  {photos.length} selected
+                <span className="shrink-0 text-xs font-semibold text-teal-700">
+                  {photos.length} attached
                 </span>
               )}
             </div>
 
             <input
+              id="report-photos"
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               multiple
               onChange={handleFilesChange}
               className="sr-only"
@@ -300,9 +372,19 @@ export function ReportIssuePage() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-slate-50/70 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={cn(
+                'flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                errors.photos
+                  ? 'border-red-400 bg-red-50/50 hover:bg-red-50'
+                  : 'border-border bg-slate-50/70 hover:border-primary/50 hover:bg-accent/30',
+              )}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-primary shadow-xs">
+              <div
+                className={cn(
+                  'flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-xs',
+                  errors.photos ? 'text-red-600' : 'text-primary',
+                )}
+              >
                 <Camera className="h-5 w-5" />
               </div>
               <div>
@@ -310,10 +392,20 @@ export function ReportIssuePage() {
                   Tap to upload issue photographs
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  PNG, JPG, or WebP · Previewed locally before submission
+                  JPG, JPEG, PNG, or WEBP · Max {MAX_FILE_SIZE_MB} MB per image
                 </p>
               </div>
             </button>
+
+            {errors.photos && (
+              <p
+                role="alert"
+                className="flex items-start gap-1.5 text-xs font-medium text-red-600"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{errors.photos}</span>
+              </p>
+            )}
 
             {photos.length > 0 && (
               <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-3">
@@ -327,6 +419,9 @@ export function ReportIssuePage() {
                       alt={photo.alt}
                       className="h-full w-full object-cover"
                     />
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-950/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      {photo.sizeLabel}
+                    </span>
                     <button
                       type="button"
                       onClick={() => removePhoto(index)}
@@ -344,7 +439,7 @@ export function ReportIssuePage() {
           {/* Submit Row */}
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-[11px] text-muted-foreground">
-              Saved locally in React state · Backend API persistence pending team integration
+              Front-end validation active · Backend storage endpoint pending team merge
             </p>
             <Button
               type="submit"
