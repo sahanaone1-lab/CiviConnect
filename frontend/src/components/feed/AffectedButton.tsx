@@ -26,7 +26,7 @@ export function AffectedButton({
       onClick={onToggle}
       aria-pressed={isAffected}
       className={cn(
-        'group inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 active:scale-[0.97]',
+        'group inline-flex shrink-0 cursor-pointer items-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 active:scale-[0.97]',
         isAffected
           ? 'border-teal-600 bg-teal-600 text-white shadow-sm hover:bg-teal-700'
           : 'border-teal-200 bg-teal-50/75 text-teal-800 hover:border-teal-400 hover:bg-teal-100/80',

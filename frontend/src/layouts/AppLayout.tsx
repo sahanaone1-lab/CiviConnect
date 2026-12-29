@@ -50,7 +50,7 @@ export function AppLayout({
             <SheetDescription className="sr-only">
               Navigate between CivicConnect pages.
             </SheetDescription>
-            <SidebarContent onNavigate={close} />
+            <SidebarContent showLabels onNavigate={close} />
           </SheetContent>
         </Sheet>
 
@@ -89,20 +89,20 @@ export function AppLayout({
               feedMode
                 ? 'border-r border-border bg-card'
                 : 'px-4 py-6 sm:px-6 lg:px-8',
-              showRightPanel && feedMode && 'xl:border-r',
+              showRightPanel && feedMode && 'lg:border-r',
             )}
           >
             <div
               className={cn(
                 'mx-auto w-full',
-                feedMode ? 'max-w-[700px] xl:max-w-none' : 'max-w-4xl',
+                feedMode ? 'max-w-[740px] lg:max-w-none' : 'max-w-4xl',
               )}
             >
               <Outlet />
             </div>
           </main>
 
-          {/* Right Civic Information Column (Desktop XL+) */}
+          {/* Right Civic Information Column */}
           {showRightPanel && <RightPanel />}
         </div>
       </div>

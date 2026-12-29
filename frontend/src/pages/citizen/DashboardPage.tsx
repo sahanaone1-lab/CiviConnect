@@ -174,7 +174,7 @@ export function DashboardPage() {
       )}
 
       {/* Mobile & Tablet Inline Civic Digest (replaces hidden Right Column) */}
-      <div className="border-t border-border bg-background p-4 xl:hidden">
+      <div className="border-t border-border bg-background p-4 lg:hidden">
         <RightPanelSections compact />
       </div>
     </div>

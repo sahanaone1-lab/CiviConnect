@@ -1,3 +1,5 @@
+import { type ReactNode, useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { FilePlus2 } from 'lucide-react'
 import { Link, NavLink } from 'react-router-dom'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -8,14 +10,70 @@ import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
 import { CITIZEN_NAV_ITEMS, MUNICIPAL_NAV_ITEMS } from '@/utils/navigation'
 
+interface TooltipWrapperProps {
+  label: string
+  disabled?: boolean
+  children: ReactNode
+}
+
+/**
+ * Portal-based hover/focus tooltip so labels never clip behind sidebar scroll overflow.
+ */
+function SidebarTooltip({ label, disabled = false, children }: TooltipWrapperProps) {
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null)
+
+  const show = useCallback(
+    (el: HTMLElement) => {
+      if (disabled) return
+      const rect = el.getBoundingClientRect()
+      setCoords({
+        top: rect.top + rect.height / 2,
+        left: rect.right + 12,
+      })
+    },
+    [disabled],
+  )
+
+  const hide = useCallback(() => setCoords(null), [])
+
+  return (
+    <div
+      className="relative flex justify-center"
+      onMouseEnter={(e) => show(e.currentTarget)}
+      onMouseLeave={hide}
+      onFocus={(e) => show(e.currentTarget)}
+      onBlur={hide}
+    >
+      {children}
+      {coords &&
+        !disabled &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{ top: coords.top, left: coords.left }}
+            className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-lg transition-opacity duration-150"
+          >
+            {label}
+            <span
+              className="absolute -left-1 top-1/2 h-2 w-2 -translate-y-1/2 rotate-45 bg-slate-900"
+              aria-hidden="true"
+            />
+          </div>,
+          document.body,
+        )}
+    </div>
+  )
+}
+
 interface SidebarContentProps {
   onNavigate?: () => void
-  compactOnTablet?: boolean
+  /** False on desktop/tablet icon-only rail; true inside the mobile touch drawer. */
+  showLabels?: boolean
 }
 
 export function SidebarContent({
   onNavigate,
-  compactOnTablet = false,
+  showLabels = false,
 }: SidebarContentProps) {
   const { unreadCount, bookmarkedCount } = useCivicFeed()
 
@@ -30,17 +88,16 @@ export function SidebarContent({
       {/* Brand */}
       <div
         className={cn(
-          'flex h-16 shrink-0 items-center px-4',
-          compactOnTablet && 'md:justify-center md:px-2 lg:justify-start lg:px-5',
+          'flex h-16 shrink-0 items-center',
+          showLabels ? 'px-5' : 'justify-center px-2',
         )}
       >
-        <div className={cn(compactOnTablet && 'md:hidden lg:block')}>
+        {showLabels ? (
           <BrandLogo to="/" onClick={onNavigate} />
-        </div>
-        {compactOnTablet && (
-          <div className="hidden md:block lg:hidden">
+        ) : (
+          <SidebarTooltip label="CivicConnect">
             <BrandLogo to="/" iconOnly onClick={onNavigate} />
-          </div>
+          </SidebarTooltip>
         )}
       </div>
 
@@ -48,8 +105,8 @@ export function SidebarContent({
       <nav
         aria-label="Primary navigation"
         className={cn(
-          'flex-1 overflow-y-auto px-3 py-2',
-          compactOnTablet && 'md:px-2 lg:px-3',
+          'flex-1 overflow-y-auto py-2',
+          showLabels ? 'px-3' : 'px-2',
         )}
       >
         <div className="space-y-1">
@@ -57,20 +114,20 @@ export function SidebarContent({
             const Icon = item.icon
             const badge = getBadge(item.to)
 
-            return (
+            const linkEl = (
               <NavLink
-                key={item.to}
                 to={item.to}
                 onClick={onNavigate}
-                title={item.label}
+                aria-label={item.label}
                 className={({ isActive }) =>
                   cn(
-                    'group relative flex items-center justify-between gap-3 rounded-full px-3.5 py-2.5 text-[15px] transition-colors',
-                    compactOnTablet &&
-                      'md:justify-center md:px-0 lg:justify-between lg:px-3.5',
+                    'group relative flex items-center rounded-full transition-colors',
+                    showLabels
+                      ? 'justify-between gap-3 px-3.5 py-2.5 text-[15px]'
+                      : 'h-11 w-11 justify-center',
                     isActive
                       ? 'bg-accent font-bold text-primary'
-                      : 'font-medium text-slate-700 hover:bg-muted hover:text-slate-950',
+                      : 'font-medium text-slate-600 hover:bg-muted hover:text-slate-950',
                   )
                 }
               >
@@ -86,21 +143,13 @@ export function SidebarContent({
                         )}
                         strokeWidth={isActive ? 2.4 : 1.9}
                       />
-                      <span
-                        className={cn(
-                          'truncate',
-                          compactOnTablet && 'md:hidden lg:inline',
-                        )}
-                      >
-                        {item.label}
-                      </span>
+                      {showLabels && <span className="truncate">{item.label}</span>}
                     </span>
-                    {badge !== undefined && (
-                      <>
+                    {badge !== undefined &&
+                      (showLabels ? (
                         <span
                           className={cn(
                             'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold',
-                            compactOnTablet && 'md:hidden lg:inline-flex',
                             isActive
                               ? 'bg-primary text-white'
                               : 'bg-teal-600 text-white',
@@ -108,114 +157,120 @@ export function SidebarContent({
                         >
                           {badge}
                         </span>
-                        {compactOnTablet && (
-                          <span
-                            className="absolute right-2.5 top-2 hidden h-2 w-2 rounded-full bg-teal-600 md:block lg:hidden"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </>
-                    )}
+                      ) : (
+                        <span
+                          className="absolute right-2 top-2 h-2 w-2 rounded-full bg-teal-600 ring-2 ring-card"
+                          aria-hidden="true"
+                        />
+                      ))}
                   </>
                 )}
               </NavLink>
             )
+
+            return (
+              <SidebarTooltip
+                key={item.to}
+                label={badge ? `${item.label} (${badge})` : item.label}
+                disabled={showLabels}
+              >
+                {linkEl}
+              </SidebarTooltip>
+            )
           })}
         </div>
 
-        {/* Prominent Report an Issue CTA */}
-        <div className={cn('mt-5 px-1', compactOnTablet && 'md:px-0 lg:px-1')}>
-          <Button
-            asChild
-            size="lg"
-            className={cn(
-              'w-full rounded-full font-semibold shadow-sm',
-              compactOnTablet && 'md:h-11 md:w-11 md:mx-auto md:flex md:p-0 lg:w-full lg:px-5',
-            )}
-          >
-            <Link to="/report" onClick={onNavigate} title="Report an Issue">
-              <FilePlus2 className="h-[18px] w-[18px]" />
-              <span className={cn(compactOnTablet && 'md:hidden lg:inline')}>
-                Report an Issue
-              </span>
-            </Link>
-          </Button>
+        {/* Report an Issue CTA */}
+        <div className={cn('mt-4', showLabels ? 'px-1' : 'flex justify-center')}>
+          <SidebarTooltip label="Report an Issue" disabled={showLabels}>
+            <Button
+              asChild
+              size={showLabels ? 'lg' : 'icon'}
+              className={cn(
+                'rounded-full font-semibold shadow-sm',
+                showLabels ? 'w-full' : 'h-11 w-11',
+              )}
+            >
+              <Link to="/report" onClick={onNavigate} aria-label="Report an Issue">
+                <FilePlus2 className="h-[19px] w-[19px]" />
+                {showLabels && <span>Report an Issue</span>}
+              </Link>
+            </Button>
+          </SidebarTooltip>
         </div>
 
-        <Separator className="my-5" />
+        <Separator className="my-4" />
 
+        {/* Municipal Portal Links */}
         <div className="space-y-1">
-          <p
-            className={cn(
-              'mb-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
-              compactOnTablet && 'md:hidden lg:block',
-            )}
-          >
-            Municipal Portal
-          </p>
+          {showLabels && (
+            <p className="mb-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Municipal Portal
+            </p>
+          )}
           {MUNICIPAL_NAV_ITEMS.map((item) => {
             const Icon = item.icon
             return (
-              <NavLink
+              <SidebarTooltip
                 key={item.to}
-                to={item.to}
-                onClick={onNavigate}
-                title={item.label}
-                className={({ isActive }) =>
-                  cn(
-                    'group flex items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors',
-                    compactOnTablet && 'md:justify-center md:px-0 lg:justify-start lg:px-3.5',
-                    isActive
-                      ? 'bg-accent font-semibold text-primary'
-                      : 'font-medium text-slate-600 hover:bg-muted hover:text-slate-900',
-                  )
-                }
+                label={item.label}
+                disabled={showLabels}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" />
-                <span
-                  className={cn(
-                    'truncate',
-                    compactOnTablet && 'md:hidden lg:inline',
-                  )}
+                <NavLink
+                  to={item.to}
+                  onClick={onNavigate}
+                  aria-label={item.label}
+                  className={({ isActive }) =>
+                    cn(
+                      'group flex items-center rounded-full transition-colors',
+                      showLabels
+                        ? 'gap-3 px-3.5 py-2 text-sm'
+                        : 'h-10 w-10 justify-center',
+                      isActive
+                        ? 'bg-accent font-semibold text-primary'
+                        : 'font-medium text-slate-600 hover:bg-muted hover:text-slate-900',
+                    )
+                  }
                 >
-                  {item.label}
-                </span>
-              </NavLink>
+                  <Icon className="h-[19px] w-[19px] shrink-0" />
+                  {showLabels && <span className="truncate">{item.label}</span>}
+                </NavLink>
+              </SidebarTooltip>
             )
           })}
         </div>
       </nav>
 
-      {/* Citizen Profile Card */}
+      {/* Citizen Profile Avatar */}
       <div
         className={cn(
           'shrink-0 border-t border-border p-3',
-          compactOnTablet && 'md:px-2 lg:p-3',
+          !showLabels && 'flex justify-center px-2',
         )}
       >
-        <Link
-          to="/profile"
-          onClick={onNavigate}
-          className={cn(
-            'flex items-center gap-3 rounded-full p-2 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            compactOnTablet && 'md:justify-center lg:justify-start',
-          )}
-        >
-          <UserAvatar name="Aarav Mehta" size="md" />
-          <div
+        <SidebarTooltip label="Aarav Mehta · Ward 12" disabled={showLabels}>
+          <Link
+            to="/profile"
+            onClick={onNavigate}
+            aria-label="Open profile"
             className={cn(
-              'min-w-0 flex-1',
-              compactOnTablet && 'md:hidden lg:block',
+              'flex items-center rounded-full transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              showLabels ? 'w-full gap-3 p-2' : 'p-1',
             )}
           >
-            <p className="truncate text-sm font-bold text-slate-900">
-              Aarav Mehta
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              Ward 12 · Indiranagar
-            </p>
-          </div>
-        </Link>
+            <UserAvatar name="Aarav Mehta" size="md" />
+            {showLabels && (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold text-slate-900">
+                  Aarav Mehta
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  Ward 12 · Indiranagar
+                </p>
+              </div>
+            )}
+          </Link>
+        </SidebarTooltip>
       </div>
     </div>
   )
@@ -223,8 +278,11 @@ export function SidebarContent({
 
 export function Sidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen shrink-0 border-r border-border bg-card md:flex md:w-[76px] md:flex-col lg:w-[256px]">
-      <SidebarContent compactOnTablet />
+    <aside
+      aria-label="Sidebar navigation"
+      className="sticky top-0 hidden h-screen w-[76px] shrink-0 border-r border-border bg-card md:flex md:flex-col"
+    >
+      <SidebarContent />
     </aside>
   )
 }
