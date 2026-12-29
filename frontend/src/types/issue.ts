@@ -9,7 +9,15 @@ export type IssueCategory =
 
 export type IssuePriority = 'critical' | 'high' | 'medium' | 'low'
 
-export type IssueStatus = 'reported' | 'verified' | 'in_progress' | 'resolved'
+export type IssueStatus =
+  | 'classified'
+  | 'forwarded'
+  | 'awaiting'
+  | 'reopened'
+  | 'reported'
+  | 'verified'
+  | 'in_progress'
+  | 'resolved'
 
 export interface IssueImage {
   url: string
@@ -17,6 +25,12 @@ export interface IssueImage {
 }
 
 export interface CitizenAccount {
+  demo?: boolean
+  city?: string
+  followers?: number
+  following?: number
+  reports?: number
+  avatar?: string
   id: string
   name: string
   handle: string
@@ -36,6 +50,8 @@ export interface AffectedUserEntry {
 }
 
 export interface IssueComment {
+  authorHandle?: string
+  avatar?: string
   id: string
   authorName: string
   ward: string
@@ -45,8 +61,9 @@ export interface IssueComment {
 }
 
 export interface ResolutionUpdate {
+  completion?: string
   id: string
-  status: IssueStatus
+  status: IssueStatus | 'completed' | 'photo' | 'feedback'
   label: string
   detail: string
   department: string
@@ -54,6 +71,10 @@ export interface ResolutionUpdate {
 }
 
 export interface CivicIssue {
+  demo?: DemoCase
+  avatar?: string
+  likeCount: number
+  isLiked: boolean
   id: string
   ticketCode: string
   authorName: string
@@ -104,10 +125,19 @@ export interface MunicipalUpdateItem {
 
 export interface ActivityNotification {
   id: string
-  type: 'affected' | 'comment' | 'status' | 'announcement'
+  type: 'like' | 'affected' | 'comment' | 'status' | 'announcement'
   title: string
   description: string
   timeAgo: string
   unread: boolean
   issueId?: string
+}
+
+export interface DemoCase {
+  detection: string
+  confidence: number
+  department: string
+  officer: string
+  severity: string
+  reason: string
 }

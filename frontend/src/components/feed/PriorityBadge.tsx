@@ -8,22 +8,22 @@ const PRIORITY_CONFIG: Record<
 > = {
   critical: {
     label: 'Critical',
-    className: 'border-red-200 bg-red-50 text-red-700',
+    className: 'border-border bg-muted text-foreground',
     icon: AlertCircle,
   },
   high: {
     label: 'High',
-    className: 'border-orange-200 bg-orange-50 text-orange-700',
+    className: 'border-border bg-muted text-foreground',
     icon: AlertTriangle,
   },
   medium: {
     label: 'Medium',
-    className: 'border-amber-200 bg-amber-50 text-amber-800',
+    className: 'border-border bg-muted text-foreground',
     icon: Info,
   },
   low: {
     label: 'Low',
-    className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    className: 'border-border bg-muted text-foreground',
     icon: CheckCircle2,
   },
 }

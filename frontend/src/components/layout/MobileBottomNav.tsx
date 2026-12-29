@@ -17,7 +17,7 @@ export function MobileBottomNav() {
       <NavLink
         to="/dashboard"
         className={({ isActive }) =>
-          cn(baseClass, isActive ? 'text-primary' : 'text-slate-500')
+          cn(baseClass, isActive ? 'text-primary' : 'text-muted-foreground')
         }
       >
         <Home className="h-5 w-5" />
@@ -27,7 +27,7 @@ export function MobileBottomNav() {
       <NavLink
         to="/explore"
         className={({ isActive }) =>
-          cn(baseClass, isActive ? 'text-primary' : 'text-slate-500')
+          cn(baseClass, isActive ? 'text-primary' : 'text-muted-foreground')
         }
       >
         <Compass className="h-5 w-5" />
@@ -45,13 +45,13 @@ export function MobileBottomNav() {
       <NavLink
         to="/notifications"
         className={({ isActive }) =>
-          cn(baseClass, isActive ? 'text-primary' : 'text-slate-500')
+          cn(baseClass, isActive ? 'text-primary' : 'text-muted-foreground')
         }
       >
         <div className="relative">
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
-            <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-teal-600 ring-2 ring-card" />
+            <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-card" />
           )}
         </div>
         <span>Alerts</span>
@@ -60,7 +60,7 @@ export function MobileBottomNav() {
       <NavLink
         to="/profile"
         className={({ isActive }) =>
-          cn(baseClass, isActive ? 'text-primary' : 'text-slate-500')
+          cn(baseClass, isActive ? 'text-primary' : 'text-muted-foreground')
         }
       >
         <User className="h-5 w-5" />

@@ -28,8 +28,8 @@ export function PlaceholderNotice({
           <Info className="h-4 w-4" />
         </div>
         <div className="space-y-1 text-sm">
-          <p className="font-semibold text-slate-900">{title}</p>
-          <p className="leading-relaxed text-slate-600">{description}</p>
+          <p className="font-semibold text-foreground">{title}</p>
+          <p className="leading-relaxed text-muted-foreground">{description}</p>
           {ownerHint && (
             <p className="text-xs font-medium text-primary/80">{ownerHint}</p>
           )}

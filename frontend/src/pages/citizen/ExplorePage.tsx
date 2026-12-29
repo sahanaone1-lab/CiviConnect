@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { Flame, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { IssuePostCard } from '@/components/feed/IssuePostCard'
@@ -38,6 +40,15 @@ export function ExplorePage() {
     openIssueDetails,
   } = useCivicFeed()
 
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    const ticket = params.get('issue')
+    if (!ticket) return
+    const item = issues.find((i) => i.ticketCode === ticket)
+    if (item) openIssueDetails(item)
+    else setSearchQuery(ticket)
+    setParams({}, { replace: true })
+  }, [params, issues])
   const [category, setCategory] = useState<'All' | IssueCategory>('All')
   const [priority, setPriority] = useState<'all' | IssuePriority>('all')
   const [sortBy, setSortBy] = useState<'affected' | 'newest'>('affected')
@@ -62,6 +73,9 @@ export function ExplorePage() {
       const okPri = priority === 'all' || item.priority === priority
       const okQuery =
         !q ||
+        item.ticketCode.toLowerCase().includes(q) ||
+        item.demo?.detection.toLowerCase().includes(q) ||
+        item.status.replace('_', ' ').includes(q) ||
         item.title.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
@@ -84,11 +98,12 @@ export function ExplorePage() {
       <div className="sticky top-14 z-20 space-y-3 border-b border-border bg-card/95 px-4 py-3.5 backdrop-blur-md sm:px-5 md:top-0">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-lg font-extrabold tracking-tight text-foreground">
               Explore Issues
             </h1>
             <p className="text-xs text-muted-foreground">
-              {filtered.length} matching civic {filtered.length === 1 ? 'issue' : 'issues'}
+              {filtered.length} matching civic{' '}
+              {filtered.length === 1 ? 'issue' : 'issues'}
             </p>
           </div>
 
@@ -100,7 +115,7 @@ export function ExplorePage() {
               'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
               showMoreFilters || extraFilterCount > 0
                 ? 'border-primary bg-accent text-primary'
-                : 'border-border bg-card text-slate-700 hover:bg-muted',
+                : 'border-border bg-card text-foreground hover:bg-muted',
             )}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -125,14 +140,14 @@ export function ExplorePage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by title, description, category, or location..."
             aria-label="Search civic issues"
-            className="h-10 w-full rounded-full border border-border bg-slate-100/85 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/15"
+            className="h-10 w-full rounded-full border border-border bg-muted/85 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/15"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear search"
-              className="absolute right-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-slate-900"
+              className="absolute right-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -150,7 +165,7 @@ export function ExplorePage() {
                 'shrink-0 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors',
                 category === cat
                   ? 'border-primary bg-primary text-white'
-                  : 'border-border bg-card text-slate-600 hover:bg-muted',
+                  : 'border-border bg-card text-muted-foreground hover:bg-muted',
               )}
             >
               {cat}
@@ -160,9 +175,11 @@ export function ExplorePage() {
 
         {/* Expandable Priority & Sorting Controls */}
         {showMoreFilters && (
-          <div className="flex flex-col gap-3 rounded-xl border border-border bg-slate-50/85 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/85 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="mr-1 font-semibold text-slate-700">Priority:</span>
+              <span className="mr-1 font-semibold text-foreground">
+                Priority:
+              </span>
               {PRIORITIES.map((p) => (
                 <button
                   key={p}
@@ -171,8 +188,8 @@ export function ExplorePage() {
                   className={cn(
                     'cursor-pointer rounded-full border px-2.5 py-1 font-medium capitalize transition-colors',
                     priority === p
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : 'border-border bg-card text-slate-600 hover:bg-muted',
+                      ? 'border-primary bg-primary text-white'
+                      : 'border-border bg-card text-muted-foreground hover:bg-muted',
                   )}
                 >
                   {p}
@@ -188,7 +205,7 @@ export function ExplorePage() {
                   'inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 transition-colors',
                   sortBy === 'affected'
                     ? 'bg-accent font-semibold text-primary'
-                    : 'text-muted-foreground hover:text-slate-900',
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <Flame className="h-3 w-3" />
@@ -201,7 +218,7 @@ export function ExplorePage() {
                   'cursor-pointer rounded-full px-3 py-1 transition-colors',
                   sortBy === 'newest'
                     ? 'bg-accent font-semibold text-primary'
-                    : 'text-muted-foreground hover:text-slate-900',
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Newest
@@ -217,9 +234,10 @@ export function ExplorePage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <Search className="h-5 w-5" />
           </div>
-          <p className="text-base font-bold text-slate-900">No issues found</p>
+          <p className="text-base font-bold text-foreground">No issues found</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Try a different keyword, street name, category, or clear your filters.
+            Try a different keyword, street name, category, or clear your
+            filters.
           </p>
           {hasAnyFilter && (
             <button

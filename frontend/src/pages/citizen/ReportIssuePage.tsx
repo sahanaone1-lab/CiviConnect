@@ -47,7 +47,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export function ReportIssuePage() {
-  const { addIssue } = useCivicFeed()
+  const { addIssue, issues, openIssueDetails } = useCivicFeed()
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -59,6 +59,7 @@ export function ReportIssuePage() {
   const [errors, setErrors] = useState<FormErrors>({})
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null)
 
+  const submitted = issues.find((i) => i.ticketCode === submittedTicket)
   function handleFilesChange(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
     if (files.length === 0) return
@@ -68,7 +69,8 @@ export function ReportIssuePage() {
 
     for (const file of files) {
       const hasValidType =
-        ALLOWED_IMAGE_TYPES.includes(file.type) || ALLOWED_EXTENSION_RE.test(file.name)
+        ALLOWED_IMAGE_TYPES.includes(file.type) ||
+        ALLOWED_EXTENSION_RE.test(file.name)
 
       if (!hasValidType) {
         rejectedMessages.push(
@@ -97,7 +99,8 @@ export function ReportIssuePage() {
 
     setErrors((prev) => ({
       ...prev,
-      photos: rejectedMessages.length > 0 ? rejectedMessages.join(' ') : undefined,
+      photos:
+        rejectedMessages.length > 0 ? rejectedMessages.join(' ') : undefined,
     }))
 
     if (fileInputRef.current) fileInputRef.current.value = ''
@@ -114,15 +117,18 @@ export function ReportIssuePage() {
   function validate(): boolean {
     const nextErrors: FormErrors = {}
     if (title.trim().length < 5) {
-      nextErrors.title = 'Please enter a short issue title (at least 5 characters).'
+      nextErrors.title =
+        'Please enter a short issue title (at least 5 characters).'
     }
     if (description.trim().length < 15) {
       nextErrors.description =
         'Please describe the issue in at least 15 characters so teams can locate it.'
     }
     if (locality.trim().length < 3) {
-      nextErrors.locality = 'Please enter the street name, ward, or nearest landmark.'
+      nextErrors.locality =
+        'Please enter the street name, ward, or nearest landmark.'
     }
+    if (photos.length > 4) nextErrors.photos = 'Choose up to four photos.'
     if (photos.length === 0) {
       nextErrors.photos =
         'Please upload at least one photograph of the issue before submitting your complaint.'
@@ -131,12 +137,15 @@ export function ReportIssuePage() {
     return Object.keys(nextErrors).length === 0
   }
 
-  function handleSubmit(e: FormEvent) {
+  const [pending, setPending] = useState(false)
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    setSubmittedTicket(null)
     if (!validate()) return
 
     try {
-      const created = addIssue({
+      setPending(true)
+      const created = await addIssue({
         title: title.trim(),
         description: description.trim(),
         category,
@@ -144,6 +153,8 @@ export function ReportIssuePage() {
         images: photos.map(({ url, alt }) => ({ url, alt })),
       })
 
+      photos.forEach((p) => URL.revokeObjectURL(p.url))
+      window.scrollTo(0, 0)
       setSubmittedTicket(created.ticketCode)
       setTitle('')
       setDescription('')
@@ -158,6 +169,8 @@ export function ReportIssuePage() {
             ? err.message
             : 'Please upload at least one photograph of the issue before submitting your complaint.',
       }))
+    } finally {
+      setPending(false)
     }
   }
 
@@ -176,11 +189,12 @@ export function ReportIssuePage() {
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div>
-          <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-lg font-extrabold tracking-tight text-foreground">
             Report an Issue
           </h1>
           <p className="text-xs text-muted-foreground">
-            Submit a structured civic complaint with mandatory photographic evidence.
+            Submit a structured civic complaint with mandatory photographic
+            evidence.
           </p>
         </div>
       </div>
@@ -188,22 +202,40 @@ export function ReportIssuePage() {
       <div className="p-4 sm:p-6">
         {/* Success Confirmation */}
         {submittedTicket && (
-          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+          <div className="mb-6 rounded-2xl border border-border bg-muted p-4 text-sm text-foreground">
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
               <div className="space-y-2">
                 <div>
                   <p className="font-bold">Report submitted successfully</p>
-                  <p className="mt-0.5 text-xs text-emerald-800">
-                    Ticket <span className="font-mono font-semibold">#{submittedTicket}</span>{' '}
-                    and its photo evidence have been added to your feed and My Reports list.
+                  <p className="mt-0.5 text-xs text-foreground">
+                    Ticket{' '}
+                    <span className="font-mono font-semibold">
+                      #{submittedTicket}
+                    </span>{' '}
+                    and its photo evidence have been added to your feed and My
+                    Reports list.
+                    {submitted?.demo && (
+                      <span className="block mt-2">
+                        Demo AI classification · {submitted.demo.detection} (
+                        {submitted.demo.confidence}%) · Assigned to{' '}
+                        {submitted.department} in simulation.{' '}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => openIssueDetails(submitted)}
+                        >
+                          Track complaint
+                        </button>
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     asChild
                     size="sm"
-                    className="rounded-full bg-emerald-700 hover:bg-emerald-800"
+                    className="rounded-full bg-secondary hover:bg-secondary"
                   >
                     <Link to="/profile">View in My Reports</Link>
                   </Button>
@@ -211,7 +243,7 @@ export function ReportIssuePage() {
                     asChild
                     variant="outline"
                     size="sm"
-                    className="rounded-full border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100"
+                    className="rounded-full border-primary bg-white text-foreground hover:bg-muted"
                   >
                     <Link to="/dashboard">Back to Home Feed</Link>
                   </Button>
@@ -231,22 +263,26 @@ export function ReportIssuePage() {
           <div className="space-y-1.5">
             <label
               htmlFor="report-title"
-              className="block text-sm font-semibold text-slate-900"
+              className="block text-sm font-semibold text-foreground"
             >
-              Issue Title <span className="text-red-600">*</span>
+              Issue Title <span className="text-primary">*</span>
             </label>
             <Input
               id="report-title"
+              maxLength={150}
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value)
-                if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }))
+                if (errors.title)
+                  setErrors((prev) => ({ ...prev, title: undefined }))
               }}
               placeholder="e.g., Deep pothole near MG Road bus shelter"
-              className={cn(errors.title && 'border-red-400 focus-visible:border-red-500')}
+              className={cn(
+                errors.title && 'border-primary focus-visible:border-primary',
+              )}
             />
             {errors.title && (
-              <p className="flex items-center gap-1 text-xs font-medium text-red-600">
+              <p className="flex items-center gap-1 text-xs font-medium text-primary">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {errors.title}
               </p>
@@ -258,9 +294,9 @@ export function ReportIssuePage() {
             <div className="space-y-1.5">
               <label
                 htmlFor="report-category"
-                className="block text-sm font-semibold text-slate-900"
+                className="block text-sm font-semibold text-foreground"
               >
-                Issue Category <span className="text-red-600">*</span>
+                Issue Category <span className="text-primary">*</span>
               </label>
               <select
                 id="report-category"
@@ -279,14 +315,15 @@ export function ReportIssuePage() {
             <div className="space-y-1.5">
               <label
                 htmlFor="report-location"
-                className="block text-sm font-semibold text-slate-900"
+                className="block text-sm font-semibold text-foreground"
               >
-                Location / Address <span className="text-red-600">*</span>
+                Location / Address <span className="text-primary">*</span>
               </label>
               <div className="relative flex items-center">
-                <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-teal-600" />
+                <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-primary" />
                 <Input
                   id="report-location"
+                  maxLength={150}
                   value={locality}
                   onChange={(e) => {
                     setLocality(e.target.value)
@@ -296,12 +333,13 @@ export function ReportIssuePage() {
                   placeholder="Street, ward, or landmark"
                   className={cn(
                     'pl-9',
-                    errors.locality && 'border-red-400 focus-visible:border-red-500',
+                    errors.locality &&
+                      'border-primary focus-visible:border-primary',
                   )}
                 />
               </div>
               {errors.locality && (
-                <p className="flex items-center gap-1 text-xs font-medium text-red-600">
+                <p className="flex items-center gap-1 text-xs font-medium text-primary">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                   {errors.locality}
                 </p>
@@ -313,13 +351,14 @@ export function ReportIssuePage() {
           <div className="space-y-1.5">
             <label
               htmlFor="report-description"
-              className="block text-sm font-semibold text-slate-900"
+              className="block text-sm font-semibold text-foreground"
             >
-              Issue Description <span className="text-red-600">*</span>
+              Issue Description <span className="text-primary">*</span>
             </label>
             <textarea
               id="report-description"
               rows={5}
+              maxLength={3000}
               value={description}
               onChange={(e) => {
                 setDescription(e.target.value)
@@ -329,11 +368,12 @@ export function ReportIssuePage() {
               placeholder="Explain what happened, how long it has been an issue, and any immediate safety risks for residents or commuters..."
               className={cn(
                 'flex w-full rounded-lg border border-input bg-card px-3.5 py-2.5 text-sm leading-relaxed text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30',
-                errors.description && 'border-red-400 focus-visible:border-red-500',
+                errors.description &&
+                  'border-primary focus-visible:border-primary',
               )}
             />
             {errors.description && (
-              <p className="flex items-center gap-1 text-xs font-medium text-red-600">
+              <p className="flex items-center gap-1 text-xs font-medium text-primary">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {errors.description}
               </p>
@@ -345,15 +385,15 @@ export function ReportIssuePage() {
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="report-photos"
-                className="block text-sm font-semibold text-slate-900"
+                className="block text-sm font-semibold text-foreground"
               >
-                Photo Evidence <span className="text-red-600">*</span>{' '}
+                Photo Evidence <span className="text-primary">*</span>{' '}
                 <span className="text-xs font-normal text-muted-foreground">
-                  (At least 1 required · Multiple allowed)
+                  (1–4 photos)
                 </span>
               </label>
               {photos.length > 0 && (
-                <span className="shrink-0 text-xs font-semibold text-teal-700">
+                <span className="shrink-0 text-xs font-semibold text-foreground">
                   {photos.length} attached
                 </span>
               )}
@@ -375,20 +415,20 @@ export function ReportIssuePage() {
               className={cn(
                 'flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 errors.photos
-                  ? 'border-red-400 bg-red-50/50 hover:bg-red-50'
-                  : 'border-border bg-slate-50/70 hover:border-primary/50 hover:bg-accent/30',
+                  ? 'border-primary bg-muted/50 hover:bg-muted'
+                  : 'border-border bg-muted/70 hover:border-primary/50 hover:bg-accent/30',
               )}
             >
               <div
                 className={cn(
                   'flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-xs',
-                  errors.photos ? 'text-red-600' : 'text-primary',
+                  errors.photos ? 'text-primary' : 'text-primary',
                 )}
               >
                 <Camera className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-900">
+                <p className="text-sm font-semibold text-foreground">
                   Tap to upload issue photographs
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -400,7 +440,7 @@ export function ReportIssuePage() {
             {errors.photos && (
               <p
                 role="alert"
-                className="flex items-start gap-1.5 text-xs font-medium text-red-600"
+                className="flex items-start gap-1.5 text-xs font-medium text-primary"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{errors.photos}</span>
@@ -412,21 +452,21 @@ export function ReportIssuePage() {
                 {photos.map((photo, index) => (
                   <div
                     key={`${photo.url}-${index}`}
-                    className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border bg-slate-100"
+                    className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border bg-muted"
                   >
                     <img
                       src={photo.url}
                       alt={photo.alt}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-950/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-secondary/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
                       {photo.sizeLabel}
                     </span>
                     <button
                       type="button"
                       onClick={() => removePhoto(index)}
                       aria-label={`Remove ${photo.alt}`}
-                      className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-slate-900/75 text-white transition-colors hover:bg-red-600"
+                      className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-secondary/75 text-white transition-colors hover:bg-primary"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -439,15 +479,16 @@ export function ReportIssuePage() {
           {/* Submit Row */}
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-[11px] text-muted-foreground">
-              Front-end validation active · Backend storage endpoint pending team merge
+              Reports and photos are visible to other members.
             </p>
             <Button
               type="submit"
+              disabled={pending}
               size="lg"
               className="w-full rounded-full font-semibold sm:w-auto sm:px-7"
             >
               <Send className="h-4 w-4" />
-              Submit Report
+              {pending ? 'Submitting…' : 'Submit Report'}
             </Button>
           </div>
         </form>

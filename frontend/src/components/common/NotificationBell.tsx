@@ -20,15 +20,15 @@ export function NotificationBell({
           : 'Notifications'
       }
       className={cn(
-        'relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-slate-600 transition-colors hover:border-border hover:bg-muted hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >
       <Bell className="h-[18px] w-[18px]" />
       {unreadCount > 0 && (
         <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-75" />
-          <span className="relative inline-flex h-2.5 w-2.5 rounded-full border-2 border-white bg-teal-600" />
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full border-2 border-white bg-primary" />
         </span>
       )}
     </Link>

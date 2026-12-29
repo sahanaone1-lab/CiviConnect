@@ -1,72 +1,143 @@
-import { Filter, Search } from 'lucide-react'
-import { PageHeader } from '@/components/common/PageHeader'
-import { PlaceholderNotice } from '@/components/common/PlaceholderNotice'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-
-const COLUMNS = ['Ticket ID', 'Issue', 'Department', 'Priority', 'Status', 'Ward']
-
+import { readPhoto } from '@/utils/api'
+import { useState } from 'react'
+import { useCivicFeed } from '@/hooks/useCivicFeed'
 export function MunicipalComplaintsPage() {
+  const { issues, mutate, openIssueDetails, me, setError } = useCivicFeed()
+  const [pending, setPending] = useState(false)
+  const [query, set] = useState('')
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Complaint Management"
-        subtitle="Review, filter, assign, and resolve incoming civic complaints."
-        badge={<Badge variant="default">Authority Portal</Badge>}
+    <div className="space-y-4">
+      <h1 className="font-bold text-xl">Complaint Management</h1>
+      <input
+        type="search"
+        placeholder="Ticket, title or location"
+        className="bg-white p-3 w-full"
+        onChange={(e) => set(e.target.value)}
       />
-
-      <Card>
-        <CardContent className="space-y-4 p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search by ticket ID or ward..."
-                className="pl-9"
-                disabled
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" disabled>
-                <Filter className="h-4 w-4" />
-                Filters
-              </Button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/60 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {COLUMNS.map((col) => (
-                    <th key={col} className="px-4 py-3">
-                      {col}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td
-                    colSpan={COLUMNS.length}
-                    className="px-4 py-12 text-center text-sm text-muted-foreground"
+      {issues
+        .filter((i) => !me.demo || i.demo)
+        .filter((i) =>
+          [i.ticketCode, i.title, i.locality, i.department, i.demo?.officer]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+        )
+        .map((i) => (
+          <form
+            key={i.id + '-' + i.updates.length}
+            className="form settings"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const form = e.currentTarget
+              const fields = new FormData(form)
+              const completion = fields.get('completion') as File | null
+              if (completion && completion.size > 5242880)
+                return setError('Choose a photo up to 5 MB.')
+              setPending(true)
+              try {
+                const ok = await mutate('reports/' + i.id, {
+                  kind: 'status',
+                  text: fields.get('text'),
+                  priority: fields.get('priority'),
+                  status: fields.get('status'),
+                  completion: completion?.size
+                    ? await readPhoto(completion)
+                    : undefined,
+                })
+                if (ok) form.reset()
+              } catch {
+                setError('Could not read this image.')
+              } finally {
+                setPending(false)
+              }
+            }}
+          >
+            <button type="button" onClick={() => openIssueDetails(i)}>
+              {i.ticketCode} · {i.title}
+            </button>
+            {i.demo && (
+              <p>
+                Demo · {i.department} · {i.demo.officer} ·{' '}
+                {i.status.replace('_', ' ')}
+              </p>
+            )}
+            {i.demo && ['awaiting', 'resolved'].includes(i.status) ? (
+              <p>
+                {i.status === 'awaiting'
+                  ? 'Waiting for citizen confirmation'
+                  : 'Confirmed by citizen'}
+              </p>
+            ) : (
+              <>
+                <label>
+                  Status
+                  <select
+                    name="status"
+                    defaultValue={
+                      i.demo
+                        ? i.status === 'in_progress'
+                          ? 'in_progress'
+                          : 'verified'
+                        : i.status
+                    }
                   >
-                    Complaint queue table scaffold — live ticket management logic
-                    will be connected in a later phase.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-
-      <PlaceholderNotice
-        description="Assignment actions, status transitions, SLA escalations, and bulk triage are intentionally not implemented in Phase 2."
-        ownerHint="Branch: feature/municipal-dashboard"
-      />
+                    {i.demo ? (
+                      <>
+                        <option
+                          value="verified"
+                          disabled={i.status === 'in_progress'}
+                        >
+                          Viewed by authority
+                        </option>
+                        <option value="in_progress">In progress</option>
+                        <option value="awaiting">
+                          Work completed · Request citizen confirmation
+                        </option>
+                      </>
+                    ) : (
+                      ['reported', 'verified', 'in_progress', 'resolved'].map(
+                        (s) => (
+                          <option key={s} value={s}>
+                            {s.replace('_', ' ')}
+                          </option>
+                        ),
+                      )
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Priority
+                  <select name="priority" defaultValue={i.priority}>
+                    {['low', 'medium', 'high', 'critical'].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Public update
+                  <textarea name="text" maxLength={1500} required />
+                </label>
+                {i.demo && (
+                  <label>
+                    Completion photograph
+                    <input
+                      name="completion"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                    />
+                    <small>
+                      Required when requesting citizen confirmation.
+                    </small>
+                  </label>
+                )}
+                <button disabled={pending} className="pill">
+                  {pending ? 'Publishing…' : 'Publish update'}
+                </button>
+              </>
+            )}
+            <p>{i.updates.at(-1)?.detail}</p>
+          </form>
+        ))}
     </div>
   )
 }
