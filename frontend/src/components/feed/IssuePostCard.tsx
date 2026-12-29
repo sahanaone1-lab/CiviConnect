@@ -1,10 +1,10 @@
 import { type FormEvent, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   BellPlus,
   BellRing,
   Bookmark,
   Check,
-  ImageOff,
   MapPin,
   MessageSquare,
   Send,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { AffectedButton } from '@/components/feed/AffectedButton'
+import { IssueImageGallery } from '@/components/feed/IssueImageGallery'
 import { PriorityBadge } from '@/components/feed/PriorityBadge'
 import { StatusPill } from '@/components/feed/StatusPill'
 import { cn } from '@/utils/cn'
@@ -65,11 +66,14 @@ export function IssuePostCard({
       <div className="space-y-3">
         {/* A. Citizen Information */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            to={`/users/${issue.authorHandle.replace(/^@/, '')}`}
+            className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             <UserAvatar name={issue.authorName} size="md" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-1.5 text-sm leading-tight">
-                <span className="truncate font-bold text-slate-900">
+                <span className="truncate font-bold text-slate-900 hover:text-primary">
                   {issue.authorName}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
@@ -87,7 +91,7 @@ export function IssuePostCard({
                 </span>
               </p>
             </div>
-          </div>
+          </Link>
 
           <button
             type="button"
@@ -124,30 +128,14 @@ export function IssuePostCard({
           </h3>
         </button>
 
-        {/* C. Issue Image (or Clean Placeholder) */}
-        <button
-          type="button"
+        {/* C. Issue Image(s) (responsive grid or clean fallback) */}
+        <IssueImageGallery
+          images={issue.images}
+          fallbackUrl={issue.imageUrl}
+          fallbackAlt={issue.imageAlt ?? issue.title}
+          categoryLabel={issue.category}
           onClick={() => onOpenDetails(issue)}
-          className="block w-full cursor-pointer overflow-hidden rounded-2xl border border-border bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {issue.imageUrl ? (
-            <img
-              src={issue.imageUrl}
-              alt={issue.imageAlt ?? issue.title}
-              className="aspect-[16/9] w-full object-cover transition-transform duration-300 hover:scale-[1.015]"
-              loading="lazy"
-            />
-          ) : (
-            <div className="flex aspect-[16/7] w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-50 via-slate-100/80 to-accent/35 text-muted-foreground">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/90 text-slate-400 shadow-xs">
-                <ImageOff className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <span className="text-xs font-medium text-slate-500">
-                No photo attached · {issue.category}
-              </span>
-            </div>
-          )}
-        </button>
+        />
 
         {/* D. Issue Description (1 Line Collapsed + Independent Read more / Show less) */}
         <div className="space-y-1">

@@ -1,13 +1,10 @@
 import { useMemo, useState } from 'react'
 import { SlidersHorizontal, X } from 'lucide-react'
-import { IssueComposer } from '@/components/feed/IssueComposer'
 import { IssuePostCard } from '@/components/feed/IssuePostCard'
 import { RightPanelSections } from '@/components/layout/RightPanel'
 import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
 import type { IssueCategory } from '@/types/issue'
-
-type FeedTab = 'for_you' | 'following'
 
 const QUICK_CATEGORIES: Array<'All' | IssueCategory> = [
   'All',
@@ -16,6 +13,7 @@ const QUICK_CATEGORIES: Array<'All' | IssueCategory> = [
   'Water Leakage',
   'Streetlights',
   'Drainage & Waterlogging',
+  'Footpaths & Parks',
 ]
 
 export function DashboardPage() {
@@ -26,32 +24,22 @@ export function DashboardPage() {
     toggleFollow,
     incrementShare,
     addComment,
-    addIssue,
     openIssueDetails,
   } = useCivicFeed()
 
-  const [activeTab, setActiveTab] = useState<FeedTab>('for_you')
   const [selectedCategory, setSelectedCategory] = useState<'All' | IssueCategory>('All')
   const [showFilters, setShowFilters] = useState(false)
 
   const filteredIssues = useMemo(() => {
-    return issues.filter((issue) => {
-      const matchesTab =
-        activeTab === 'for_you'
-          ? issue.feedBucket === 'for_you' || issue.feedBucket === 'both' || issue.isMine
-          : issue.isFollowing || issue.feedBucket === 'following' || issue.feedBucket === 'both'
-
-      const matchesCategory =
-        selectedCategory === 'All' || issue.category === selectedCategory
-
-      return matchesTab && matchesCategory
-    })
-  }, [issues, activeTab, selectedCategory])
+    return issues.filter(
+      (issue) => selectedCategory === 'All' || issue.category === selectedCategory,
+    )
+  }, [issues, selectedCategory])
 
   return (
     <div className="flex flex-col">
-      {/* Sticky X.com-Style Feed Header with For You / Following Tabs */}
-      <div className="sticky top-14 z-20 border-b border-border bg-card/90 backdrop-blur-md md:top-0">
+      {/* Sticky Feed Header – For You Only (Following tab & top composer removed) */}
+      <div className="sticky top-14 z-20 border-b border-border bg-card/95 backdrop-blur-md md:top-0">
         <div className="flex items-center justify-between px-4 pt-3 sm:px-5">
           <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
             Home
@@ -72,43 +60,12 @@ export function DashboardPage() {
           </button>
         </div>
 
-        {/* Feed Tabs */}
-        <div role="tablist" aria-label="Feed views" className="mt-2 grid grid-cols-2">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'for_you'}
-            onClick={() => setActiveTab('for_you')}
-            className={cn(
-              'relative cursor-pointer py-3 text-center text-sm transition-colors hover:bg-muted/60',
-              activeTab === 'for_you'
-                ? 'font-bold text-slate-950'
-                : 'font-medium text-muted-foreground',
-            )}
-          >
+        {/* Single "For You" Tab */}
+        <div className="mt-1 flex items-center px-4 sm:px-5">
+          <div className="relative py-2.5 text-sm font-bold text-slate-950">
             For You
-            {activeTab === 'for_you' && (
-              <span className="absolute bottom-0 left-1/2 h-[3px] w-16 -translate-x-1/2 rounded-full bg-primary" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'following'}
-            onClick={() => setActiveTab('following')}
-            className={cn(
-              'relative cursor-pointer py-3 text-center text-sm transition-colors hover:bg-muted/60',
-              activeTab === 'following'
-                ? 'font-bold text-slate-950'
-                : 'font-medium text-muted-foreground',
-            )}
-          >
-            Following
-            {activeTab === 'following' && (
-              <span className="absolute bottom-0 left-1/2 h-[3px] w-20 -translate-x-1/2 rounded-full bg-primary" />
-            )}
-          </button>
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] rounded-full bg-primary" />
+          </div>
         </div>
 
         {/* Collapsible Category Chips */}
@@ -143,17 +100,14 @@ export function DashboardPage() {
         )}
       </div>
 
-      {/* Inline Post Composer */}
-      <IssueComposer onSubmitIssue={addIssue} />
-
-      {/* Civic Social Timeline */}
+      {/* For You Social Feed */}
       {filteredIssues.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="text-sm font-semibold text-slate-900">
-            No issues match this filter yet
+            No issues found in this category
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Switch tabs, reset your category filter, or report an issue above.
+            Reset the filter to view all civic updates across the city.
           </p>
         </div>
       ) : (
@@ -173,7 +127,7 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* Mobile & Tablet Inline Civic Digest (replaces hidden Right Column) */}
+      {/* Mobile & Tablet Inline Civic Digest */}
       <div className="border-t border-border bg-background p-4 lg:hidden">
         <RightPanelSections compact />
       </div>

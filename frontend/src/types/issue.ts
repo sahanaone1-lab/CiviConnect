@@ -5,10 +5,35 @@ export type IssueCategory =
   | 'Streetlights'
   | 'Drainage & Waterlogging'
   | 'Footpaths & Parks'
+  | 'Other'
 
 export type IssuePriority = 'critical' | 'high' | 'medium' | 'low'
 
 export type IssueStatus = 'reported' | 'verified' | 'in_progress' | 'resolved'
+
+export interface IssueImage {
+  url: string
+  alt: string
+}
+
+export interface CitizenAccount {
+  id: string
+  name: string
+  handle: string
+  ward: string
+  locality: string
+  bio: string
+  joinedLabel: string
+  isVerifiedResident?: boolean
+}
+
+export interface AffectedUserEntry {
+  userHandle: string
+  issueId: string
+  issueTicketCode: string
+  issueTitle: string
+  markedAgo: string
+}
 
 export interface IssueComment {
   id: string
@@ -45,6 +70,7 @@ export interface CivicIssue {
   description: string
   imageUrl?: string
   imageAlt?: string
+  images?: IssueImage[]
   affectedCount: number
   isAffectedByMe: boolean
   isBookmarked: boolean
@@ -62,8 +88,7 @@ export interface NewIssueDraft {
   description: string
   category: IssueCategory
   locality: string
-  imageUrl?: string
-  imageAlt?: string
+  images?: IssueImage[]
 }
 
 export interface MunicipalUpdateItem {

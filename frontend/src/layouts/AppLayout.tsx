@@ -1,5 +1,5 @@
-import { Bell, Menu } from 'lucide-react'
-import { Link, Outlet } from 'react-router-dom'
+import { Bell, FilePlus2, Menu } from 'lucide-react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { IssueDetailDialog } from '@/components/feed/IssueDetailDialog'
 import { BrandLogo } from '@/components/layout/BrandLogo'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
@@ -26,6 +26,7 @@ export function AppLayout({
   feedMode = false,
 }: AppLayoutProps) {
   const { isOpen, setIsOpen, open, close } = useMobileMenu()
+  const { pathname } = useLocation()
   const {
     unreadCount,
     selectedIssue,
@@ -36,11 +37,14 @@ export function AppLayout({
     addComment,
   } = useCivicFeed()
 
+  const showFloatingReportButton =
+    feedMode && pathname !== '/report'
+
   return (
-    <div className="min-h-screen w-full bg-background text-foreground">
+    <div className="min-h-screen w-full overflow-x-hidden bg-background text-foreground">
       {/* Centered 3-Column Civic Platform Frame */}
       <div className="mx-auto flex min-h-screen w-full max-w-[1300px]">
-        {/* Left Navigation Column (Desktop & Compact Tablet Rail) */}
+        {/* Left Icon-Only Sidebar (Desktop & Tablet) */}
         <Sidebar />
 
         {/* Mobile Slide-Out Navigation Drawer */}
@@ -85,7 +89,7 @@ export function AppLayout({
           {/* Primary Center Column */}
           <main
             className={cn(
-              'min-w-0 flex-1 pb-20 md:pb-8',
+              'min-w-0 flex-1 pb-28 md:pb-12',
               feedMode
                 ? 'border-r border-border bg-card'
                 : 'px-4 py-6 sm:px-6 lg:px-8',
@@ -106,6 +110,18 @@ export function AppLayout({
           {showRightPanel && <RightPanel />}
         </div>
       </div>
+
+      {/* Prominent Floating "Report an Issue" Button (Right side on desktop, above bottom nav on mobile) */}
+      {showFloatingReportButton && (
+        <Link
+          to="/report"
+          aria-label="Report an Issue"
+          className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-primary to-teal-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-1 ring-white/20 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.97] md:bottom-6 md:right-6 md:px-5 md:py-3.5"
+        >
+          <FilePlus2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">Report an Issue</span>
+        </Link>
+      )}
 
       {/* Mobile Fixed Bottom Navigation */}
       <MobileBottomNav />

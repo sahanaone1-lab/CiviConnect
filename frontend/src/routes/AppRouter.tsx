@@ -15,6 +15,7 @@ import { NotificationsPage } from '@/pages/citizen/NotificationsPage'
 import { ProfilePage } from '@/pages/citizen/ProfilePage'
 import { ReportIssuePage } from '@/pages/citizen/ReportIssuePage'
 import { SettingsPage } from '@/pages/citizen/SettingsPage'
+import { UserProfilePage } from '@/pages/citizen/UserProfilePage'
 import { MunicipalComplaintsPage } from '@/pages/municipal/MunicipalComplaintsPage'
 import { MunicipalDashboardPage } from '@/pages/municipal/MunicipalDashboardPage'
 
@@ -30,7 +31,7 @@ export function AppRouter() {
             <Route path="/register" element={<RegisterPage />} />
           </Route>
 
-          {/* Citizen Social-Feed Routes (3-column X.com-inspired layout) */}
+          {/* Citizen Social-Feed Routes */}
           <Route element={<AppLayout feedMode />}>
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/explore" element={<ExplorePage />} />
@@ -39,11 +40,24 @@ export function AppRouter() {
             <Route path="/report" element={<ReportIssuePage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/municipal-updates" element={<MunicipalUpdatesPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/profile" element={<ProfilePage section="reports" />} />
+            <Route
+              path="/profile/reports"
+              element={<ProfilePage section="reports" />}
+            />
+            <Route
+              path="/profile/affected"
+              element={<ProfilePage section="affected" />}
+            />
+            <Route
+              path="/profile/following"
+              element={<ProfilePage section="following" />}
+            />
+            <Route path="/users/:handle" element={<UserProfilePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 
-          {/* Municipal Authority Routes (Authority Dashboard layout) */}
+          {/* Municipal Authority Routes */}
           <Route element={<AppLayout showRightPanel={false} />}>
             <Route
               path="/municipal/dashboard"
