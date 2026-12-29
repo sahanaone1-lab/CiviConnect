@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { AffectedButton } from '@/components/feed/AffectedButton'
+import { IssueImageGallery } from '@/components/feed/IssueImageGallery'
 import { PriorityBadge } from '@/components/feed/PriorityBadge'
 import { StatusPill } from '@/components/feed/StatusPill'
 import { Button } from '@/components/ui/button'
@@ -98,15 +99,12 @@ export function IssueDetailDialog({
             {issue.description}
           </p>
 
-          {issue.imageUrl && (
-            <div className="overflow-hidden rounded-xl border border-border bg-slate-100">
-              <img
-                src={issue.imageUrl}
-                alt={issue.imageAlt ?? issue.title}
-                className="max-h-72 w-full object-cover"
-              />
-            </div>
-          )}
+          <IssueImageGallery
+            images={issue.images}
+            fallbackUrl={issue.imageUrl}
+            fallbackAlt={issue.imageAlt ?? issue.title}
+            categoryLabel={issue.category}
+          />
 
           {/* Action Row */}
           <div className="flex flex-wrap items-center gap-2 border-y border-border py-3">

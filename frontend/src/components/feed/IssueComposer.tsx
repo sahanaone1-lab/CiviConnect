@@ -69,8 +69,14 @@ export function IssueComposer({
         'Reported from the CivicConnect citizen composer (frontend demo).',
       category,
       locality: locality.trim() || 'Ward 12 · Central',
-      imageUrl: imagePreview,
-      imageAlt: imageName ? `Attached photo: ${imageName}` : 'Citizen issue photo',
+      images: imagePreview
+        ? [
+            {
+              url: imagePreview,
+              alt: imageName ? `Attached photo: ${imageName}` : 'Citizen issue photo',
+            },
+          ]
+        : undefined,
     })
 
     setTitle('')

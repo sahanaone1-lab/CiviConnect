@@ -3,6 +3,8 @@ import potholeMgRoadImg from '@/assets/pothole-mg-road.jpg'
 import streetlightParkImg from '@/assets/streetlight-park.jpg'
 import type {
   ActivityNotification,
+  AffectedUserEntry,
+  CitizenAccount,
   CivicIssue,
   IssueCategory,
   MunicipalUpdateItem,
@@ -15,7 +17,146 @@ export const DEPARTMENT_BY_CATEGORY: Record<IssueCategory, string> = {
   Streetlights: 'Electrical & Streetlights',
   'Drainage & Waterlogging': 'Stormwater & Drainage',
   'Footpaths & Parks': 'Parks & Public Spaces',
+  Other: 'General Municipal Desk',
 }
+
+export const LOGGED_IN_USER: CitizenAccount = {
+  id: 'usr-aarav',
+  name: 'Aarav Mehta',
+  handle: 'aarav_w12',
+  ward: 'Ward 12',
+  locality: 'Indiranagar',
+  bio: 'Active neighborhood resident reporting street safety, sanitation, and water infrastructure issues across Ward 12.',
+  joinedLabel: 'Member preview',
+  isVerifiedResident: true,
+}
+
+export const CITIZEN_ACCOUNTS: CitizenAccount[] = [
+  LOGGED_IN_USER,
+  {
+    id: 'usr-priya',
+    name: 'Priya Sharma',
+    handle: 'priya_ward14',
+    ward: 'Ward 14',
+    locality: 'MG Road Junction',
+    bio: 'Daily commuter tracking road quality and pedestrian crossing safety in Central Zone.',
+    joinedLabel: 'Joined Jan 2026',
+    isVerifiedResident: true,
+  },
+  {
+    id: 'usr-meera',
+    name: 'Meera Iyer',
+    handle: 'meera_w12',
+    ward: 'Ward 12',
+    locality: '5th Main Lane',
+    bio: 'Community volunteer focused on waste segregation and cleaner residential streets.',
+    joinedLabel: 'Joined Feb 2026',
+    isVerifiedResident: true,
+  },
+  {
+    id: 'usr-rohan',
+    name: 'Rohan Kulkarni',
+    handle: 'rohan_indira',
+    ward: 'Ward 08',
+    locality: '4th Cross, Indiranagar',
+    bio: 'Reporting water leakage and utility maintenance issues across East Zone.',
+    joinedLabel: 'Joined Mar 2026',
+  },
+  {
+    id: 'usr-neha',
+    name: 'Neha Deshmukh',
+    handle: 'neha_westzone',
+    ward: 'Ward 21',
+    locality: 'Shanti Public Park',
+    bio: 'Evening runner advocating for well-lit parks and accessible walking tracks.',
+    joinedLabel: 'Joined Mar 2026',
+    isVerifiedResident: true,
+  },
+  {
+    id: 'usr-karthik',
+    name: 'Karthik Nair',
+    handle: 'karthik_n14',
+    ward: 'Ward 14',
+    locality: 'Central Avenue',
+    bio: 'Two-wheeler commuter flagging traffic hazards and damaged road dividers.',
+    joinedLabel: 'Joined Apr 2026',
+  },
+  {
+    id: 'usr-sneha',
+    name: 'Sneha Joshi',
+    handle: 'sneha_metro12',
+    ward: 'Ward 12',
+    locality: 'Metro Gate B',
+    bio: 'Public transit user monitoring footpath accessibility and commuter safety.',
+    joinedLabel: 'Joined May 2026',
+  },
+  {
+    id: 'usr-farhan',
+    name: 'Farhan Siddiqui',
+    handle: 'farhan_civic',
+    ward: 'Ward 09',
+    locality: 'Station Road',
+    bio: 'Documenting monsoon waterlogging points and stormwater drain bottlenecks.',
+    joinedLabel: 'Joined Jun 2026',
+  },
+  {
+    id: 'usr-ananya',
+    name: 'Ananya Rao',
+    handle: 'ananya_rao12',
+    ward: 'Ward 12',
+    locality: '6th Cross Corner',
+    bio: 'Resident supporting neighborhood sanitation and streetlight maintenance drives.',
+    joinedLabel: 'Joined Jul 2026',
+  },
+]
+
+export const INITIAL_FOLLOWING_HANDLES: string[] = [
+  'priya_ward14',
+  'meera_w12',
+  'neha_westzone',
+]
+
+/**
+ * Distinct people who marked themselves "I'm affected too" on Aarav's own reports.
+ * Used exclusively by the Profile -> Affected By tab (no issue photos or post cards).
+ */
+export const INITIAL_AFFECTED_BY_USERS: AffectedUserEntry[] = [
+  {
+    userHandle: 'meera_w12',
+    issueId: 'iss-2',
+    issueTicketCode: 'CC-2026-1479',
+    issueTitle: 'Garbage overflow near residential street corner bin',
+    markedAgo: '32m ago',
+  },
+  {
+    userHandle: 'ananya_rao12',
+    issueId: 'iss-2',
+    issueTicketCode: 'CC-2026-1479',
+    issueTitle: 'Garbage overflow near residential street corner bin',
+    markedAgo: '48m ago',
+  },
+  {
+    userHandle: 'karthik_n14',
+    issueId: 'iss-2',
+    issueTicketCode: 'CC-2026-1479',
+    issueTitle: 'Garbage overflow near residential street corner bin',
+    markedAgo: '1h ago',
+  },
+  {
+    userHandle: 'sneha_metro12',
+    issueId: 'iss-6',
+    issueTicketCode: 'CC-2026-1410',
+    issueTitle: 'Broken footpath slab near Metro Gate B replaced',
+    markedAgo: '1d ago',
+  },
+  {
+    userHandle: 'farhan_civic',
+    issueId: 'iss-6',
+    issueTicketCode: 'CC-2026-1410',
+    issueTitle: 'Broken footpath slab near Metro Gate B replaced',
+    markedAgo: '2d ago',
+  },
+]
 
 export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
   {
@@ -36,6 +177,12 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
       'A wide crater has opened right before the pedestrian crossing after overnight rain. Auto-rickshaws and two-wheelers are swerving abruptly into the adjacent lane. Traffic police placed temporary cones, but urgent cold-mix patching is needed before evening rush hour.',
     imageUrl: potholeMgRoadImg,
     imageAlt: 'Wide cracked pothole with rainwater puddle near MG Road junction',
+    images: [
+      {
+        url: potholeMgRoadImg,
+        alt: 'Wide cracked pothole with rainwater puddle near MG Road junction',
+      },
+    ],
     affectedCount: 142,
     isAffectedByMe: false,
     isBookmarked: true,
@@ -106,6 +253,12 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
       'The community bin beside the neem tree has not been cleared since yesterday morning. Waste bags are spilling onto the footpath, blocking pedestrians and attracting stray dogs near the corner homes.',
     imageUrl: garbageOverflowImg,
     imageAlt: 'Overflowing green municipal garbage bin on a residential street corner',
+    images: [
+      {
+        url: garbageOverflowImg,
+        alt: 'Overflowing green municipal garbage bin on a residential street corner',
+      },
+    ],
     affectedCount: 64,
     isAffectedByMe: true,
     isBookmarked: false,
@@ -211,6 +364,12 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
       'Six consecutive LED poles on the east walking track have been dark for four evenings in a row. Senior citizens and evening joggers are forced to use phone flashlights after 6:30 PM.',
     imageUrl: streetlightParkImg,
     imageAlt: 'Dimly lit public park walking path at dusk with unlit LED streetlights',
+    images: [
+      {
+        url: streetlightParkImg,
+        alt: 'Dimly lit public park walking path at dusk with unlit LED streetlights',
+      },
+    ],
     affectedCount: 83,
     isAffectedByMe: false,
     isBookmarked: true,

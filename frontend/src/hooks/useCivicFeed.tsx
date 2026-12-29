@@ -7,18 +7,26 @@ import {
   useState,
 } from 'react'
 import {
+  CITIZEN_ACCOUNTS,
   DEPARTMENT_BY_CATEGORY,
+  INITIAL_AFFECTED_BY_USERS,
   INITIAL_CIVIC_ISSUES,
+  INITIAL_FOLLOWING_HANDLES,
   INITIAL_NOTIFICATIONS,
 } from '@/utils/mockIssues'
 import type {
   ActivityNotification,
+  AffectedUserEntry,
+  CitizenAccount,
   CivicIssue,
   NewIssueDraft,
 } from '@/types/issue'
 
 interface CivicFeedContextValue {
   issues: CivicIssue[]
+  accounts: CitizenAccount[]
+  followingHandles: string[]
+  affectedByUsers: AffectedUserEntry[]
   notifications: ActivityNotification[]
   unreadCount: number
   bookmarkedCount: number
@@ -30,6 +38,7 @@ interface CivicFeedContextValue {
   toggleAffected: (id: string) => void
   toggleBookmark: (id: string) => void
   toggleFollow: (id: string) => void
+  toggleFollowUser: (handle: string) => void
   incrementShare: (id: string) => void
   addComment: (id: string, text: string) => void
   addIssue: (draft: NewIssueDraft) => CivicIssue
@@ -40,6 +49,10 @@ const CivicFeedContext = createContext<CivicFeedContextValue | null>(null)
 
 export function CivicFeedProvider({ children }: { children: ReactNode }) {
   const [issues, setIssues] = useState<CivicIssue[]>(INITIAL_CIVIC_ISSUES)
+  const [followingHandles, setFollowingHandles] = useState<string[]>(
+    INITIAL_FOLLOWING_HANDLES,
+  )
+  const [affectedByUsers] = useState<AffectedUserEntry[]>(INITIAL_AFFECTED_BY_USERS)
   const [notifications, setNotifications] =
     useState<ActivityNotification[]>(INITIAL_NOTIFICATIONS)
   const [searchQuery, setSearchQuery] = useState('')
@@ -98,6 +111,15 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
+  const toggleFollowUser = useCallback((handle: string) => {
+    const clean = handle.replace(/^@/, '')
+    setFollowingHandles((prev) =>
+      prev.includes(clean)
+        ? prev.filter((item) => item !== clean)
+        : [...prev, clean],
+    )
+  }, [])
+
   const incrementShare = useCallback((id: string) => {
     setIssues((prev) =>
       prev.map((item) =>
@@ -128,6 +150,7 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const addIssue = useCallback((draft: NewIssueDraft): CivicIssue => {
+    const uploadedImages = draft.images ?? []
     const newIssue: CivicIssue = {
       id: `iss-${Date.now()}`,
       ticketCode: `CC-2026-${Math.floor(1500 + Math.random() * 499)}`,
@@ -143,8 +166,9 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
       department: DEPARTMENT_BY_CATEGORY[draft.category],
       title: draft.title,
       description: draft.description,
-      imageUrl: draft.imageUrl,
-      imageAlt: draft.imageAlt,
+      imageUrl: uploadedImages[0]?.url,
+      imageAlt: uploadedImages[0]?.alt,
+      images: uploadedImages.length > 0 ? uploadedImages : undefined,
       affectedCount: 1,
       isAffectedByMe: true,
       isBookmarked: false,
@@ -158,8 +182,8 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
         {
           id: `u-${Date.now()}`,
           status: 'reported',
-          label: 'Issue reported (demo)',
-          detail: 'Added locally to the CivicConnect social feed preview.',
+          label: 'Issue reported',
+          detail: 'Added locally to the CivicConnect feed (awaiting backend API integration).',
           department: 'CivicConnect Intake',
           timestamp: 'Just now',
         },
@@ -177,6 +201,9 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       issues,
+      accounts: CITIZEN_ACCOUNTS,
+      followingHandles,
+      affectedByUsers,
       notifications,
       unreadCount,
       bookmarkedCount,
@@ -188,6 +215,7 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
       toggleAffected,
       toggleBookmark,
       toggleFollow,
+      toggleFollowUser,
       incrementShare,
       addComment,
       addIssue,
@@ -195,6 +223,8 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
     }),
     [
       issues,
+      followingHandles,
+      affectedByUsers,
       notifications,
       unreadCount,
       bookmarkedCount,
@@ -205,6 +235,7 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
       toggleAffected,
       toggleBookmark,
       toggleFollow,
+      toggleFollowUser,
       incrementShare,
       addComment,
       addIssue,
