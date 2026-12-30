@@ -1,3 +1,4 @@
+from . import authority as auth
 from . import workflow as wf
 import base64
 import hashlib
@@ -25,7 +26,14 @@ if not key_file.exists():
 key = key_file.read_bytes()
 database = data / "civic.sqlite"
 with sqlite3.connect(database) as init:
+    init.execute("PRAGMA foreign_keys=ON")
+    legacy = not init.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='authority_scope'"
+    ).fetchone()
     init.executescript((root.parent / "database/schema.sql").read_text())
+    if legacy:
+        auth.grant_coordinator(init)
+    auth.route_existing(init)
 init.close()
 router = APIRouter(prefix="/api")
 departments = {
@@ -184,7 +192,7 @@ def login(body: Credentials, response: Response, request: Request, conn=Depends(
         samesite="lax",
         secure=os.getenv("CIVIC_HTTPS") == "1",
     )
-    return {"ok": True}
+    return {"ok": True, "authority": bool(auth.scope(conn, row["id"]))}
 
 
 @router.post("/logout")
@@ -220,6 +228,13 @@ def image(
     user=Depends(current),
     conn=Depends(db),
 ):
+    if kind != "avatar" and auth.scope(conn, user["id"]):
+        source = "photos" if kind == "photo" else "activity"
+        ref = conn.execute(
+            f"SELECT report FROM {source} WHERE id=?", (item,)
+        ).fetchone()
+        if not ref or user["id"] not in auth.recipients(conn, ref[0]):
+            raise HTTPException(404)
     row = conn.execute(
         (
             "SELECT avatar FROM citizens WHERE id=?"
@@ -282,8 +297,7 @@ def report(body: Report, user=Depends(current), conn=Depends(db)):
         "INSERT INTO photos(report,image) VALUES(?,?)", [(rid, img) for img in images]
     )
     result = {"ticketCode": f"CC-{rid:05}"}
-    if wf.demo_account(conn, user["id"]):
-        result["demo"] = wf.classify(conn, rid, user["id"], body.category, body.title)
+    result["demo"] = wf.classify(conn, rid, user["id"], body.category, body.title)
     return result
 
 
@@ -314,7 +328,10 @@ def read_one(event: int, user=Depends(current), conn=Depends(db)):
 
 
 class Action(BaseModel):
-    completion: str | None = None
+    images: list[str] = Field(default_factory=list, max_length=4)
+    confirmed: bool = False
+    department: str = Field(default="", max_length=100)
+    officer: int | None = None
     kind: Literal[
         "affected",
         "bookmark",
@@ -322,6 +339,9 @@ class Action(BaseModel):
         "share",
         "comment",
         "status",
+        "remark",
+        "assign",
+        "priority",
         "confirm",
         "reopen",
         "feedback",
@@ -336,21 +356,27 @@ class Action(BaseModel):
 @router.post("/reports/{rid}")
 def action(rid: int, body: Action, user=Depends(current), conn=Depends(db)):
     uid, kind = user["id"], body.kind
-    image = (
-        photo(body.completion)
-        if body.completion and kind == "status" and user["staff"]
-        else None
-    )
+    if kind in ("status", "remark", "assign", "priority") and not user["staff"]:
+        raise HTTPException(403, "Authority access required.")
+    if body.images and (kind != "status" or body.status != "awaiting"):
+        raise HTTPException(400, "Attach images only when resolving work.")
+    images = [photo(value) for value in body.images]
     conn.execute("BEGIN IMMEDIATE")
     report_row = conn.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
     if not report_row:
         raise HTTPException(404)
+    if auth.scope(conn, uid) and uid not in auth.recipients(conn, rid):
+        raise HTTPException(403, "This complaint is outside your department.")
+    if kind == "affected" and user["staff"]:
+        raise HTTPException(403, "Only citizens can register as affected.")
     if kind == "share":
         conn.execute("UPDATE reports SET shares=shares+1 WHERE id=?", (rid,))
         return
     text = body.text.strip()
-    if kind in ("status", "confirm", "reopen", "feedback"):
-        return wf.change(conn, report_row, uid, user["staff"], body, image)
+    if kind in ("status", "remark", "assign", "priority"):
+        return auth.manage(conn, report_row, uid, body, images)
+    if kind in ("confirm", "reopen", "feedback"):
+        return auth.respond(conn, report_row, uid, body)
     elif kind == "comment":
         if not text:
             raise HTTPException(400, "Write a comment first.")
@@ -368,8 +394,13 @@ def action(rid: int, body: Action, user=Depends(current), conn=Depends(db)):
         "INSERT INTO activity(citizen,report,kind,body) VALUES(?,?,?,?)",
         (uid, rid, kind, text),
     ).lastrowid
+    if kind == "comment":
+        conn.executemany(
+            "INSERT OR IGNORE INTO alerts(citizen,event) VALUES(?,?)",
+            [(target, event) for target in auth.recipients(conn, rid) - {uid}],
+        )
     conn.execute(
-        """INSERT INTO alerts(citizen,event) SELECT id,? FROM citizens WHERE id!=? AND
+        """INSERT OR IGNORE INTO alerts(citizen,event) SELECT id,? FROM citizens WHERE id!=? AND
     (id=(SELECT author FROM reports WHERE id=?) OR id IN (SELECT citizen FROM reactions WHERE report=? AND kind='follow'))""",
         (event, uid, rid, rid),
     )
@@ -417,6 +448,8 @@ def state(request: Request, conn=Depends(db)):
     for source, target in conn.execute("SELECT citizen,target FROM follows"):
         accounts[source]["following"] += 1
         accounts[target]["followers"] += 1
+    staff = auth.scope(conn, uid)
+    assignments = {a["report"]: a for a in conn.execute("SELECT * FROM assignments")}
     issues = {}
     affected = []
     for r in conn.execute("SELECT * FROM reports ORDER BY created DESC,id DESC"):
@@ -424,10 +457,15 @@ def state(request: Request, conn=Depends(db)):
         author = accounts[r["author"]]
         author["reports"] += 1
         demo = cases.get(rid)
-        dept = demo["department"] if demo else departments[r["category"]]
+        assignment = assignments[rid]
+        dept = assignment["department"]
+        if staff and not auth.allowed(staff, dept, author["demo"]):
+            continue
         issues[rid] = dict(
             id=str(rid),
             demo=wf.describe(demo) if demo else None,
+            originalPriority=assignment["original_priority"],
+            officer=assignment["officer"],
             ticketCode=f"CC-{rid:05}",
             title=r["title"],
             description=r["description"],
@@ -448,6 +486,9 @@ def state(request: Request, conn=Depends(db)):
             updates=[
                 dict(
                     id="start",
+                    actor=author["name"],
+                    actorId=author["id"],
+                    at=r["created"] * 1000,
                     label="Submitted",
                     detail=r["title"],
                     status="reported",
@@ -462,12 +503,16 @@ def state(request: Request, conn=Depends(db)):
             isFollowing=False,
         )
     for pid, rid in conn.execute("SELECT id,report FROM photos ORDER BY id"):
+        if rid not in issues:
+            continue
         issue = issues[rid]
         issue["images"].append(dict(url=f"/api/image/photo/{pid}", alt=issue["title"]))
         issue["imageUrl"] = issue["images"][0]["url"]
     for actor, rid, kind, created in conn.execute(
         "SELECT * FROM reactions WHERE kind IN ('affected','follow','bookmark') ORDER BY created DESC"
     ):
+        if rid not in issues:
+            continue
         issue = issues[rid]
         if kind == "affected":
             issue["affectedCount"] += 1
@@ -489,11 +534,19 @@ def state(request: Request, conn=Depends(db)):
                     markedAgo=ago(created),
                 )
             )
+    authority_ids = {
+        row[0]
+        for row in conn.execute(
+            "SELECT citizen FROM authority_scope JOIN citizens ON citizens.id=citizen WHERE staff=1"
+        )
+    }
     notifications = []
     for event, actor, rid, kind, body, created, unread in conn.execute(
         "SELECT a.*,b.unread FROM activity a LEFT JOIN alerts b ON b.event=a.id AND b.citizen=? WHERE a.kind IN ('affected','comment','status') ORDER BY a.created,a.id",
         (uid,),
     ):
+        if rid not in issues:
+            continue
         issue = issues[rid]
         name = accounts[actor]["name"]
         if kind == "comment":
@@ -501,6 +554,7 @@ def state(request: Request, conn=Depends(db)):
                 dict(
                     id=str(event),
                     authorName=name,
+                    isAuthority=actor in authority_ids,
                     authorHandle=accounts[actor]["handle"],
                     avatar=accounts[actor]["avatar"],
                     ward="",
@@ -510,11 +564,21 @@ def state(request: Request, conn=Depends(db)):
             )
         if kind == "status":
             status, body = body.split("|", 1)
+            if status == "classified":
+                body = re.sub(r" \(\d+%\)$", "", body)
+
             label = wf.LABELS.get(status, status.replace("_", " ").title())
+            if status == "classified" and not issue["demo"]:
+                label = "Rule-based classification"
+            if status == "reopened":
+                label = "Resolution rejected · Complaint reopened"
             issue["updates"].append(
                 dict(
                     id=str(event),
                     label=label,
+                    actor=name,
+                    actorId=str(actor),
+                    at=created * 1000,
                     completion=(
                         f"/api/image/completion/{event}"
                         if event in completions
@@ -542,9 +606,35 @@ def state(request: Request, conn=Depends(db)):
                     unread=bool(unread),
                 )
             )
+    if staff:
+        for issue in issues.values():
+            issue["rank"] = auth.rank(issue)
+            if not issue["demo"]:
+                detection, _, dept, _, reason = wf.prediction(
+                    issue["category"], issue["title"]
+                )
+                issue["classification"] = dict(
+                    detection=detection, department=dept, reason=reason
+                )
+
     return dict(
         me=accounts[uid],
-        staff=bool(user["staff"]),
+        staff=bool(staff),
+        authority=(
+            dict(
+                **dict(staff),
+                departments=(
+                    list(wf.OFFICERS)
+                    if staff["department"] == "*"
+                    else [staff["department"]]
+                ),
+                directory=(
+                    auth.directory(conn, staff["demo"]) if staff["supervisor"] else []
+                ),
+            )
+            if staff
+            else None
+        ),
         accounts=list(accounts.values()),
         issues=list(issues.values()),
         notifications=notifications[::-1],

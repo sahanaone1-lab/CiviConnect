@@ -1,4 +1,10 @@
-import { type FormEvent, useState, useRef, useLayoutEffect } from 'react'
+import {
+  type ReactNode,
+  type FormEvent,
+  useState,
+  useRef,
+  useLayoutEffect,
+} from 'react'
 import { Link } from 'react-router-dom'
 import {
   BellPlus,
@@ -23,6 +29,7 @@ interface IssuePostCardProps {
   issue: CivicIssue
   /** Hide noisy category/department/priority/status pills on the clean homepage feed. */
   showMetadata?: boolean
+  authorityActions?: ReactNode
   onToggleAffected: (id: string) => void
   onToggleBookmark: (id: string) => void
   onToggleFollow: (id: string) => void
@@ -34,6 +41,7 @@ interface IssuePostCardProps {
 export function IssuePostCard({
   issue,
   showMetadata = true,
+  authorityActions,
   onToggleAffected,
   onToggleBookmark,
   onToggleFollow,
@@ -90,9 +98,21 @@ export function IssuePostCard({
                 <span className="truncate font-bold text-foreground hover:text-primary">
                   {issue.authorName}
                 </span>
+                {authorityActions && (
+                  <span className="text-xs text-muted-foreground">
+                    @{issue.authorHandle}
+                  </span>
+                )}
                 <span className="text-xs text-muted-foreground">·</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {issue.timeAgo}
+                <span
+                  className={cn(
+                    'text-xs text-muted-foreground',
+                    !authorityActions && 'shrink-0',
+                  )}
+                >
+                  {authorityActions
+                    ? issue.updates[0].timestamp
+                    : issue.timeAgo}
                   {issue.demo ? ' · Demo' : ''}
                 </span>
               </div>
@@ -145,6 +165,9 @@ export function IssuePostCard({
 
         {/* C. Issue Image(s) (responsive grid or clean fallback) */}
         <IssueImageGallery
+          className={
+            authorityActions ? 'full-photo [&_img]:hover:scale-100' : undefined
+          }
           images={issue.images}
           fallbackUrl={issue.imageUrl}
           fallbackAlt={issue.imageAlt ?? issue.title}
@@ -202,6 +225,8 @@ export function IssuePostCard({
             )}
           </div>
         )}
+
+        {authorityActions}
 
         {/* F. Post Interactions (Clean Single Horizontal Row) */}
         <div className="post-actions flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">

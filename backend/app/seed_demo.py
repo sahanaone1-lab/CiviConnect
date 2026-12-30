@@ -653,6 +653,8 @@ def seed():
             ).fetchone():
                 raise RuntimeError(f"Handle collision: {handle}. No changes made.")
         credentials = populate(conn)
+        api.auth.grant_coordinator(conn)
+        api.auth.route_existing(conn)
         if conn.execute("PRAGMA foreign_key_check").fetchone():
             raise RuntimeError("Foreign key check failed.")
         with os.fdopen(

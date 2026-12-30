@@ -16,44 +16,58 @@ export function SidebarContent({
   const { me, staff, mutate, unreadCount } = useCivicFeed()
   return (
     <div className={'rail ' + (showLabels ? 'drawer' : '')}>
-      <BrandLogo iconOnly={!showLabels} to="/dashboard" onClick={onNavigate} />
+      <BrandLogo
+        iconOnly={!showLabels}
+        to={staff ? '/municipal/dashboard' : '/dashboard'}
+        onClick={onNavigate}
+      />
       <nav>
-        {[...CITIZEN_NAV_ITEMS, ...(staff ? MUNICIPAL_NAV_ITEMS : [])].map(
+        {(staff ? MUNICIPAL_NAV_ITEMS : CITIZEN_NAV_ITEMS).map(
           ({ label, icon: Icon, to }) => (
             <NavLink
               key={to}
+              target={
+                ['/municipal/complaints', '/municipal/completed'].includes(to)
+                  ? '_blank'
+                  : undefined
+              }
+              rel="noopener noreferrer"
               onClick={onNavigate}
               to={to}
               aria-label={label}
             >
               <Icon size={22} />
               {showLabels && <span>{label}</span>}
-              {to === '/notifications' && unreadCount > 0 && (
+              {to.endsWith('/notifications') && unreadCount > 0 && (
                 <b>{unreadCount}</b>
               )}
             </NavLink>
           ),
         )}
       </nav>
-      <Link
-        onClick={onNavigate}
-        to="/report"
-        aria-label="Report an Issue"
-        data-tooltip="Report Issue"
-        className="pill"
-      >
-        <FilePlus2 size={19} />
-        {showLabels && <span>Report an Issue</span>}
-      </Link>
+      {!staff && (
+        <Link
+          onClick={onNavigate}
+          to="/report"
+          aria-label="Report an Issue"
+          data-tooltip="Report Issue"
+          className="pill"
+        >
+          <FilePlus2 size={19} />
+          {showLabels && <span>Report an Issue</span>}
+        </Link>
+      )}
       <div className="rail-account mt-auto pt-8 flex items-center gap-2">
         <Link
-          to="/profile"
+          to={staff ? '/municipal/profile' : '/profile'}
           aria-label={me.name}
           onClick={onNavigate}
           className="flex items-center min-w-0 gap-2"
         >
           <UserAvatar name={me.name} src={me.avatar} />
-          {showLabels && <span className="truncate font-semibold">{me.name}</span>}
+          {showLabels && (
+            <span className="truncate font-semibold">{me.name}</span>
+          )}
         </Link>
         <button
           className="ml-auto p-2"
@@ -63,6 +77,7 @@ export function SidebarContent({
           }}
         >
           <LogOut size={19} />
+          {staff && showLabels && 'Logout'}
         </button>
       </div>
     </div>
@@ -73,7 +88,8 @@ export function Sidebar() {
 
   function showTip(target: EventTarget) {
     const item = target instanceof Element ? target.closest('a, button') : null
-    const label = item?.getAttribute('data-tooltip') || item?.getAttribute('aria-label')
+    const label =
+      item?.getAttribute('data-tooltip') || item?.getAttribute('aria-label')
     if (!item || !label) return setTip(null)
     const rect = item.getBoundingClientRect()
     setTip({
@@ -99,7 +115,12 @@ export function Sidebar() {
     >
       <SidebarContent />
       {tip && (
-        <span key={tip.label} role="tooltip" className="rail-tip" style={{ top: tip.top }}>
+        <span
+          key={tip.label}
+          role="tooltip"
+          className="rail-tip"
+          style={{ top: tip.top }}
+        >
           {tip.label}
         </span>
       )}

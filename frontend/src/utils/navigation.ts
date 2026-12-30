@@ -1,7 +1,7 @@
 import {
   Bell,
   Bookmark,
-  Building2,
+  ListChecks,
   ClipboardList,
   Compass,
   Home,
@@ -24,6 +24,15 @@ export const CITIZEN_NAV_ITEMS: NavItemConfig[] = [
 ]
 
 export const MUNICIPAL_NAV_ITEMS: NavItemConfig[] = [
-  { label: 'Municipal Dashboard', to: '/municipal/dashboard', icon: Building2 },
-  { label: 'Complaint Management', to: '/municipal/complaints', icon: ShieldCheck },
+  { label: 'Home', to: '/municipal/dashboard', icon: Home },
+  { label: 'Explore Issues', to: '/municipal/explore', icon: Compass },
+  {
+    label: 'Complaint Management',
+    to: '/municipal/complaints',
+    icon: ClipboardList,
+  },
+  { label: 'Completed Issues', to: '/municipal/completed', icon: ListChecks },
+  { label: 'Notifications', to: '/municipal/notifications', icon: Bell },
+  { label: 'Profile', to: '/municipal/profile', icon: ShieldCheck },
+  { label: 'Settings', to: '/municipal/settings', icon: Settings },
 ]
