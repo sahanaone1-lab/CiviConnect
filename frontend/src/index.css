@@ -305,8 +305,21 @@ footer a:hover {
   animation-delay: 0.27s;
 }
 .story {
-  background: white;
+  /* Clip the viewport-fixed illustration at the hero boundary. */
+  clip-path: inset(0);
+  background: color-mix(in srgb, var(--mist) 50%, white);
   padding: 0 max(6%, (100% - 1140px)/2);
+}
+.story::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  min-height: 100lvh;
+  z-index: -1;
+  pointer-events: none;
+  /* Keep both street edges visible on portrait screens and extend the sky above. */
+  background: var(--mist) url(/neighbourhood.webp) center bottom / 100% auto no-repeat;
+  opacity: 0.24;
 }
 .story section {
   padding: 72px 0;
@@ -323,7 +336,7 @@ footer a:hover {
   margin-top: 18px;
   font-size: 18px;
   max-width: 720px;
-  color: var(--muted-foreground);
+  color: color-mix(in srgb, var(--pine) 86%, white);
 }
 .story-grid {
   display: grid;
