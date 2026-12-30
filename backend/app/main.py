@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from .api import router
+from .api_supabase import router as supabase_router
 
 app = FastAPI(
     title="CivicConnect API",
@@ -68,3 +69,4 @@ async def invalid(request, exc):
 
 
 app.include_router(router)
+app.include_router(supabase_router)
