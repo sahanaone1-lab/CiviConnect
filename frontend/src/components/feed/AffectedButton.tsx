@@ -11,7 +11,6 @@ interface AffectedButtonProps {
 
 /**
  * CivicConnect's signature community-support interaction.
- * Replaces generic social "Like" buttons with an explicit civic impact signal.
  */
 export function AffectedButton({
   count,

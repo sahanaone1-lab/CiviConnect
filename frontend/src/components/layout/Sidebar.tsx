@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { FilePlus2, LogOut } from 'lucide-react'
 import { BrandLogo } from './BrandLogo'
@@ -15,7 +16,7 @@ export function SidebarContent({
   const { me, staff, mutate, unreadCount } = useCivicFeed()
   return (
     <div className={'rail ' + (showLabels ? 'drawer' : '')}>
-      <BrandLogo to="/dashboard" onClick={onNavigate} />
+      <BrandLogo iconOnly={!showLabels} to="/dashboard" onClick={onNavigate} />
       <nav>
         {[...CITIZEN_NAV_ITEMS, ...(staff ? MUNICIPAL_NAV_ITEMS : [])].map(
           ({ label, icon: Icon, to }) => (
@@ -23,11 +24,10 @@ export function SidebarContent({
               key={to}
               onClick={onNavigate}
               to={to}
-              title={label}
               aria-label={label}
             >
               <Icon size={22} />
-              <span>{label}</span>
+              {showLabels && <span>{label}</span>}
               {to === '/notifications' && unreadCount > 0 && (
                 <b>{unreadCount}</b>
               )}
@@ -39,23 +39,24 @@ export function SidebarContent({
         onClick={onNavigate}
         to="/report"
         aria-label="Report an Issue"
+        data-tooltip="Report Issue"
         className="pill"
       >
         <FilePlus2 size={19} />
-        <span>Report an Issue</span>
+        {showLabels && <span>Report an Issue</span>}
       </Link>
-      <div className="mt-auto pt-8 flex items-center gap-2">
+      <div className="rail-account mt-auto pt-8 flex items-center gap-2">
         <Link
           to="/profile"
+          aria-label={me.name}
           onClick={onNavigate}
           className="flex items-center min-w-0 gap-2"
         >
           <UserAvatar name={me.name} src={me.avatar} />
-          <span className="truncate font-semibold">{me.name}</span>
+          {showLabels && <span className="truncate font-semibold">{me.name}</span>}
         </Link>
         <button
           className="ml-auto p-2"
-          title="Log out"
           aria-label="Log out"
           onClick={async () => {
             if (await mutate('logout')) window.location.replace('/')
@@ -68,9 +69,40 @@ export function SidebarContent({
   )
 }
 export function Sidebar() {
+  const [tip, setTip] = useState<{ label: string; top: number } | null>(null)
+
+  function showTip(target: EventTarget) {
+    const item = target instanceof Element ? target.closest('a, button') : null
+    const label = item?.getAttribute('data-tooltip') || item?.getAttribute('aria-label')
+    if (!item || !label) return setTip(null)
+    const rect = item.getBoundingClientRect()
+    setTip({
+      label,
+      top: Math.max(18, Math.min(innerHeight - 18, rect.top + rect.height / 2)),
+    })
+  }
+
   return (
-    <aside className="hidden md:block sticky top-0 h-dvh border-r bg-card shrink-0">
+    <aside
+      className="desktop-sidebar hidden md:block sticky top-0 z-40 h-dvh bg-card shrink-0"
+      onMouseOver={(event) => showTip(event.target)}
+      onMouseLeave={() => setTip(null)}
+      onFocus={(event) => {
+        if (event.target.matches(':focus-visible')) showTip(event.target)
+      }}
+      onBlur={() => setTip(null)}
+      onClick={() => setTip(null)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setTip(null)
+      }}
+      onScrollCapture={() => setTip(null)}
+    >
       <SidebarContent />
+      {tip && (
+        <span key={tip.label} role="tooltip" className="rail-tip" style={{ top: tip.top }}>
+          {tip.label}
+        </span>
+      )}
     </aside>
   )
 }

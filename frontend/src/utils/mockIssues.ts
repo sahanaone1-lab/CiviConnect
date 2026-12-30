@@ -183,7 +183,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
         alt: 'Wide cracked pothole with rainwater puddle near MG Road junction',
       },
     ],
-    likeCount:0,isLiked:false,
     affectedCount: 142,
     isAffectedByMe: false,
     isBookmarked: true,
@@ -260,7 +259,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
         alt: 'Overflowing green municipal garbage bin on a residential street corner',
       },
     ],
-    likeCount:0,isLiked:false,
     affectedCount: 64,
     isAffectedByMe: true,
     isBookmarked: false,
@@ -305,7 +303,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
     title: 'Underground water pipeline leakage wasting clean supply',
     description:
       'Clean drinking water is bubbling up through a hairline crack beside the curb valve on 4th Cross. Pressure in nearby apartment lines has noticeably dropped since 6:00 AM, and the road surface is starting to erode.',
-    likeCount:0,isLiked:false,
     affectedCount: 118,
     isAffectedByMe: false,
     isBookmarked: false,
@@ -373,7 +370,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
         alt: 'Dimly lit public park walking path at dusk with unlit LED streetlights',
       },
     ],
-    likeCount:0,isLiked:false,
     affectedCount: 83,
     isAffectedByMe: false,
     isBookmarked: true,
@@ -426,7 +422,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
     title: 'Blocked drainage causing waterlogging after light showers',
     description:
       'Plastic litter and silt have completely choked two stormwater grates along the lower underpass exit. Even 20 minutes of light rain leaves ankle-deep standing water right where commuters walk to the bus stop.',
-    likeCount:0,isLiked:false,
     affectedCount: 95,
     isAffectedByMe: false,
     isBookmarked: false,
@@ -471,7 +466,6 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
     title: 'Broken footpath slab near Metro Gate B replaced',
     description:
       'Good news for daily commuters: the cracked stone slab right outside the Metro Gate B ramp has been completely replaced and leveled for wheelchair and stroller access.',
-    likeCount:0,isLiked:false,
     affectedCount: 51,
     isAffectedByMe: true,
     isBookmarked: false,

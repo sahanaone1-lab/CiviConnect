@@ -1,4 +1,5 @@
 """Run explicitly with python -m app.seed_demo from backend."""
+
 from contextlib import closing
 
 from datetime import date, timedelta
@@ -116,7 +117,11 @@ POSTS = [
         0,
         "Velachery",
         "Deep pothole at the school lane turn",
-        "Rain has filled the pothole right where scooters turn towards the school gate. Two riders swerved into oncoming traffic this morning. Could we get a barrier here while we wait for repairs?",
+        (
+            "There’s a deep pothole right at the turn towards the school gate in Velachery. Rainwater covers the broken edge, so it looks like an ordinary puddle until you’re almost on top of it. I saw two riders swerve into oncoming traffic this morning. Children and parents walking to the gate have to cross at the same turn.\n"
+            "\n"
+            "Could the Roads and Infrastructure team put a barrier around the hole while they arrange a proper repair? Please check the loose asphalt around the edge too."
+        ),
         "Road pothole",
         ROADS,
         "high",
@@ -135,7 +140,11 @@ POSTS = [
         4,
         "Adyar",
         "Drain overflowing outside the blue gate",
-        "Dirty water has been coming up through the slab since breakfast. It now reaches the driveway across the lane. People are walking through it to reach the bus stop.",
+        (
+            "Dirty water has been bubbling up through the drain slab outside the blue gate in Adyar since breakfast. It’s spread all the way across the lane to the opposite driveway. Anyone walking to the bus stop now has to step through it, and neighbours say they can smell it from the upstairs flats.\n"
+            "\n"
+            "Please send the drainage crew to check where the line is blocked, clear it and clean the stretch people have to walk through."
+        ),
         "Drainage overflow",
         DRAIN,
         "high",
@@ -153,7 +162,11 @@ POSTS = [
         1,
         "Thiruvanmiyur",
         "Market bins are spilling onto the pavement",
-        "Both bins at the flower market are full again. Vendors have swept the loose waste together but there is nowhere left to put it. Can the next collection cover this corner?",
+        (
+            "Both bins at the flower market in Thiruvanmiyur are overflowing again. The vendors have swept the loose rubbish into a pile, but there’s nowhere to put it. Shoppers are squeezing past on the pavement and food scraps are lying out beside the produce stalls.\n"
+            "\n"
+            "Can the waste collection team empty both bins and pick up the pile as well? The vegetable stalls close by noon, so a regular collection around then would leave room for the van and keep this corner clear."
+        ),
         "Garbage overflow",
         WASTE,
         "medium",
@@ -171,7 +184,11 @@ POSTS = [
         3,
         "Guindy",
         "Streetlights out on the walk from the station",
-        "Three lamps on the bend have been dark for two nights. After the last train, the only light here comes from passing vehicles.",
+        (
+            "For the past two nights, three streetlights on the bend coming from Guindy station have been out. The first dark pole is beside the neem tree. The lamp at the far end still works, but after the last train we rely on passing headlights to see the kerb.\n"
+            "\n"
+            "It’s especially hard for people walking home from late shifts to see bikes coming round the bend. Please check the three lamps and their power supply, then test them after dark."
+        ),
         "Streetlight outage",
         LIGHT,
         "high",
@@ -189,7 +206,11 @@ POSTS = [
         5,
         "Adyar",
         "Lifted footpath slabs near the clinic",
-        "My father’s walker caught in this gap today. The broken stretch goes around the tree and leaves no room for a wheelchair. Please level the slabs without cutting the roots.",
+        (
+            "My father’s walker caught in a gap between the paving slabs near the clinic in Adyar today. The slabs have lifted around the tree just before the entrance. There isn’t enough level pavement left for a wheelchair or a pram to get through, so people have to go out into the road.\n"
+            "\n"
+            "Could the public works crew lift and relay the uneven slabs around the roots? We need a continuous, level path from the bend to the clinic door."
+        ),
         "Broken footpath",
         PUBLIC,
         "high",
@@ -207,7 +228,11 @@ POSTS = [
         4,
         "Taramani",
         "Missing manhole cover on the campus approach",
-        "The circular cover near the cycle entrance is gone. It is hard to see from a two-wheeler, especially in the evening. Please cordon it off and replace the cover urgently.",
+        (
+            "The round manhole cover is missing on the left as you approach the campus cycle entrance in Taramani. From a bike it’s hard to spot the opening until you’re close, particularly in the evening. The shuttle drops students nearby, so people getting off and riders turning in are both at risk of falling in.\n"
+            "\n"
+            "Please have the drainage team put a secure barrier around the opening straight away and fit a replacement cover that sits flush with the road."
+        ),
         "Open manhole",
         DRAIN,
         "critical",
@@ -226,7 +251,11 @@ POSTS = [
         6,
         "Guindy",
         "Traffic signal blank at the bus depot junction",
-        "All three lights facing the depot were off during the morning rush. Buses and bikes are entering the crossing together and people are struggling to cross.",
+        (
+            "All three lights facing the bus depot at the Guindy junction were blank during the morning rush. The signal on the side road still works, so drivers approaching from different directions are getting conflicting cues. Buses and bikes were entering the junction together and people waiting to cross couldn’t tell when it was safe.\n"
+            "\n"
+            "Can the roads team arrange temporary traffic control here and inspect the signal facing the depot? Please check the full sequence from both approaches after the repair."
+        ),
         "Traffic signal failure",
         ROADS,
         "critical",
@@ -244,7 +273,11 @@ POSTS = [
         4,
         "Thoraipakkam",
         "Rainwater still standing between apartment blocks",
-        "The rain stopped hours ago but water is still above the kerb. The low point is between the two apartment entrances. Has anyone seen whether the outlet is clear?",
+        (
+            "The rain stopped hours ago in Thoraipakkam, but the water between our two apartment entrances is still above the kerb. This is the lowest part of the street and the only way out on foot for both buildings. We can’t see where the pavement ends, which makes it particularly difficult for older neighbours and children.\n"
+            "\n"
+            "Please help drain this stretch and check the outlet near the transformer. If it’s blocked, could the stormwater team clear it so the next shower doesn’t leave us in the same position?"
+        ),
         "Waterlogging",
         DRAIN,
         "high",
@@ -262,7 +295,11 @@ POSTS = [
         0,
         "Madipakkam",
         "Road edge crumbling at the bus shelter",
-        "The road has broken away along the length of the shelter. When the bus stops, passengers have to step straight into loose gravel. This stretch has got worse over the last fortnight.",
+        (
+            "The edge of the road beside the bus shelter in Madipakkam has been breaking away over the last fortnight. The deepest gap is right where the rear door of the bus usually opens. Passengers stepping down land on loose gravel, and anyone who needs a steady footing has very little room to board.\n"
+            "\n"
+            "Could the Roads and Infrastructure Department make the boarding area safe while repairs are arranged? The damage runs the length of the shelter, so please check the whole edge and rebuild the broken section."
+        ),
         "Damaged road edge",
         ROADS,
         "high",
@@ -280,7 +317,11 @@ POSTS = [
         1,
         "Madipakkam",
         "Two missed waste pickups on our lane",
-        "We put the tied bags out at the usual time but the van missed our lane twice. Could someone confirm the next collection slot so we can bring them out just before it arrives?",
+        (
+            "Our lane in Madipakkam has missed two waste collections. We put the tied bags outside our gates at the usual time, but the van turned at the previous street. Several households now have bags waiting on the pavement. They’re taking up walking space and the rubbish will spread if the bags tear.\n"
+            "\n"
+            "Could the collection supervisor arrange a pickup for the missed houses and confirm when the van will come? We can then put bags out just before it arrives instead of leaving them on the street."
+        ),
         "Delayed waste collection",
         WASTE,
         "medium",
@@ -298,7 +339,11 @@ POSTS = [
         2,
         "Velachery",
         "Water spraying from a joint beside the yellow wall",
-        "This supply pipe leaks every time the morning water comes on. By the end of the hour there’s a stream all the way to the corner. The joint is just below the tree.",
+        (
+            "Every morning when the water supply comes on in Velachery, water sprays out of the pipe joint on the yellow wall just below the tree. Within an hour there’s a stream running along the pavement to the corner. It leaves a slippery stretch for people walking past and wastes water while residents are filling their tanks.\n"
+            "\n"
+            "Could the Water Supply Department check the joint while the supply is running, replace the leaking fitting and make sure it holds under pressure?"
+        ),
         "Supply pipe leak",
         WATER,
         "medium",
@@ -316,7 +361,11 @@ POSTS = [
         4,
         "Perungudi",
         "Leaves and wrappers blocking the storm drain",
-        "The grate at the bottom of the slope is packed with leaves and plastic. Even a short shower sends water back across the street. Please clear the inlet before the next rain.",
+        (
+            "Leaves and plastic wrappers are packed into the storm drain at the bottom of the slope in Perungudi. Even a short shower sends water back across the street instead of down through the grate. People coming from the park have to walk through the runoff, and the low end of the lane fills up first.\n"
+            "\n"
+            "Before the next rain, could the drainage crew clear the grate and check for silt underneath? Pouring some water through afterwards would show whether the outlet is clear."
+        ),
         "Blocked storm drain",
         DRAIN,
         "medium",
@@ -334,7 +383,11 @@ POSTS = [
         6,
         "Besant Nagar",
         "Public toilet entrance needs cleaning",
-        "The floor at the public convenience behind the shops is muddy and the bin is spilling over. It was difficult to get in without slipping this morning.",
+        (
+            "I had trouble getting into the public toilet behind the shops in Besant Nagar this morning. The tiled entrance was covered in wet mud and the waste bin beside the doorway was overflowing. Visitors have to step onto the slippery patch to get inside, which is difficult for anyone who needs support while walking.\n"
+            "\n"
+            "Please have the maintenance team empty the bin, scrub and dry the entrance, and check the tap inside for leaks. A regular cleaning round would help keep the doorway usable throughout the day."
+        ),
         "Public toilet maintenance",
         PUBLIC,
         "medium",
@@ -352,7 +405,11 @@ POSTS = [
         1,
         "Mylapore",
         "Fresh dumping beside the vacant plot",
-        "Somebody left sacks of building debris and household waste against the brick wall. The pile has grown since Monday. Please clear it before more bags get added.",
+        (
+            "The pile beside the brick wall of the vacant plot in Mylapore has grown since Monday. There are sacks of building debris mixed with household rubbish, and broken tiles have made their way onto the path. People walking past the wall have to pick their way around sharp pieces.\n"
+            "\n"
+            "Please send a crew equipped to collect the rubble as well as the household waste. Could they sweep the path and check this corner again after collection to see if more dumping is taking place?"
+        ),
         "Illegal dumping",
         WASTE,
         "medium",
@@ -370,7 +427,11 @@ POSTS = [
         5,
         "Velachery",
         "Broken wooden seat on the park loop",
-        "The bench under the trees has two missing slats. Several of our regular walkers stop here to rest halfway round the loop. Could the park team replace the wood?",
+        (
+            "Two wooden slats are missing from the bench under the trees just past the first bend on the Velachery park loop. Several of us stop here to rest halfway round our walk. With a gap across the seat, older walkers who depend on that break have to keep going to the next bench.\n"
+            "\n"
+            "Could the park maintenance team replace the missing slats and check that the remaining boards and bolts are secure before people sit here again?"
+        ),
         "Park bench damage",
         PUBLIC,
         "low",
@@ -498,7 +559,6 @@ def populate(conn):
         )
         others = [x for x in ids[:15] if x != author and (x != ids[0] or index > 2)]
         for kind, count in [
-            ("like", rng.randint(5, 12)),
             (
                 "affected",
                 {"critical": 12, "high": 9, "medium": 6, "low": 3}[priority]
@@ -515,17 +575,13 @@ def populate(conn):
                 conn.execute(
                     "INSERT INTO reactions VALUES(?,?,?,?)", (actor, rid, kind, t)
                 )
-                if kind in ("like", "affected"):
+                if kind == "affected":
                     wf.record(
                         conn,
                         rid,
                         actor,
                         kind,
-                        (
-                            "liked your report"
-                            if kind == "like"
-                            else "also marked this issue as affected"
-                        ),
+                        "also marked this issue as affected",
                         t,
                         [author],
                     )

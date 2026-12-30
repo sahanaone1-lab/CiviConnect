@@ -1,5 +1,3 @@
-import { Heart } from 'lucide-react'
-import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { type FormEvent, useState, useRef, useLayoutEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -59,7 +57,6 @@ export function IssuePostCard({
   const [commentText, setCommentText] = useState('')
   const [copied, setCopied] = useState(false)
 
-  const { toggleLike } = useCivicFeed()
   async function handleShare() {
     const url = window.location.origin + '/explore?issue=' + issue.ticketCode
     try {
@@ -157,35 +154,23 @@ export function IssuePostCard({
 
         {/* D. Issue Description (Expandable text) */}
         <div className="space-y-1">
-          <div className={cn(!isExpanded && 'space-y-1')}>
-            <p
-              ref={description}
-              className={cn(
-                'text-sm leading-relaxed text-foreground',
-                !isExpanded &&
-                  issue.description.length > 100 &&
-                  'min-w-0 flex-1 line-clamp-3',
-              )}
-            >
-              {issue.description}
-            </p>
-            {!isExpanded && clipped && (
-              <button
-                type="button"
-                onClick={() => setIsExpanded(true)}
-                className="shrink-0 cursor-pointer text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-              >
-                Read more
-              </button>
+          <p
+            ref={description}
+            className={cn(
+              'whitespace-pre-wrap text-sm leading-relaxed text-foreground',
+              !isExpanded && 'line-clamp-1',
             )}
-          </div>
-          {isExpanded && (
+          >
+            {issue.description}
+          </p>
+          {(clipped || isExpanded) && (
             <button
               type="button"
-              onClick={() => setIsExpanded(false)}
+              aria-expanded={isExpanded}
+              onClick={() => setIsExpanded((open) => !open)}
               className="cursor-pointer text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
             >
-              Show less
+              {isExpanded ? 'Read Less' : 'Read More'}
             </button>
           )}
         </div>
@@ -227,15 +212,6 @@ export function IssuePostCard({
             onToggle={() => onToggleAffected(issue.id)}
           />
 
-          <button
-            className="like"
-            aria-label="Like"
-            aria-pressed={issue.isLiked}
-            onClick={() => toggleLike(issue.id)}
-          >
-            <Heart size={17} fill={issue.isLiked ? 'currentColor' : 'none'} />
-            {issue.likeCount}
-          </button>
           {/* 2. Comment · 3. Share · 4. Bookmark */}
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <button

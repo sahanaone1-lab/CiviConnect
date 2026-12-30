@@ -115,7 +115,8 @@ class CivicTest(unittest.TestCase):
             200,
         )
         neighbour.post("/api/follow/author", json={})
-        for kind in ["like", "share", "affected", "comment", "bookmark", "follow"]:
+        self.assertEqual(neighbour.post(url, json={"kind": "like"}).status_code, 422)
+        for kind in ["share", "affected", "comment", "bookmark", "follow"]:
             self.assertEqual(
                 neighbour.post(url, json=dict(kind=kind, text="A comment")).status_code,
                 200,
@@ -125,17 +126,15 @@ class CivicTest(unittest.TestCase):
         self.assertEqual(neighbour.get(state["me"]["avatar"]).status_code, 200)
         issue = state["issues"][0]
         for key in [
-            "isLiked",
             "isAffectedByMe",
             "isFollowing",
             "isBookmarked",
             "shareCount",
-            "likeCount",
             "affectedCount",
         ]:
             self.assertTrue(issue[key])
         result = owner.get("/api/state").json()
-        self.assertEqual(len(result["notifications"]), 3)
+        self.assertEqual(len(result["notifications"]), 2)
         self.assertEqual(result["affectedByUsers"][0]["userHandle"], "neighbour")
         owner.post("/api/read", json={})
         self.assertFalse(owner.get("/api/state").json()["notifications"][0]["unread"])
@@ -147,7 +146,7 @@ class CivicTest(unittest.TestCase):
         self.assertEqual(
             neighbour.get("/api/state").json()["issues"][0]["status"], "resolved"
         )
-        for kind in ["like", "affected", "bookmark", "follow"]:
+        for kind in ["affected", "bookmark", "follow"]:
             self.assertEqual(neighbour.post(url, json=dict(kind=kind)).status_code, 200)
         self.assertEqual(owner.get("/api/state").json()["affectedByUsers"], [])
 
