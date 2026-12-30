@@ -24,15 +24,27 @@ import { ReportIssuePage } from '@/pages/citizen/ReportIssuePage'
 import { SettingsPage } from '@/pages/citizen/SettingsPage'
 import { UserProfilePage } from '@/pages/citizen/UserProfilePage'
 import { MunicipalComplaintsPage } from '@/pages/municipal/MunicipalComplaintsPage'
-import { MunicipalDashboardPage } from '@/pages/municipal/MunicipalDashboardPage'
+import { ComplaintDetail } from '@/pages/municipal/ComplaintDetail'
+import {
+  MunicipalDashboardPage,
+  AuthorityProfile,
+} from '@/pages/municipal/MunicipalDashboardPage'
 
 function Gate({ staff = false }: { staff?: boolean }) {
-  const { ready, authenticated, staff: allowed } = useCivicFeed()
+  const { ready, authenticated, issues, staff: allowed } = useCivicFeed()
   const { pathname, search } = useLocation()
   if (!ready) return <p className="p-10">Connecting…</p>
   if (!authenticated)
     return <Navigate replace to="/login" state={{ from: pathname + search }} />
   if (staff && !allowed) return <Navigate replace to="/dashboard" />
+  if (allowed && pathname === '/explore') {
+    const code = new URLSearchParams(search).get('issue')
+    const shared = issues.find((issue) => issue.ticketCode === code)
+    if (shared)
+      return <Navigate replace to={'/municipal/complaints/' + shared.id} />
+  }
+  if (!staff && allowed && !pathname.startsWith('/users/'))
+    return <Navigate replace to="/municipal/dashboard" />
   return <Outlet />
 }
 export function AppRouter() {
@@ -81,10 +93,30 @@ export function AppRouter() {
             </Route>
           </Route>
           <Route element={<Gate staff />}>
-            <Route element={<AppLayout showRightPanel={false} />}>
+            <Route element={<AppLayout feedMode />}>
               <Route
                 path="/municipal/dashboard"
                 element={<MunicipalDashboardPage />}
+              />
+            </Route>
+            <Route element={<AppLayout showRightPanel={false} />}>
+              <Route
+                path="/municipal/explore"
+                element={<MunicipalComplaintsPage mode="explore" />}
+              />
+              <Route
+                path="/municipal/completed"
+                element={<MunicipalComplaintsPage mode="completed" />}
+              />
+              <Route
+                path="/municipal/complaints/:id"
+                element={<ComplaintDetail />}
+              />
+              <Route path="/municipal/profile" element={<AuthorityProfile />} />
+              <Route path="/municipal/settings" element={<SettingsPage />} />
+              <Route
+                path="/municipal/notifications"
+                element={<NotificationsPage />}
               />
               <Route
                 path="/municipal/complaints"

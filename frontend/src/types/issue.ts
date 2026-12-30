@@ -60,10 +60,28 @@ export interface IssueComment {
   isAuthority?: boolean
 }
 
+export interface Authority {
+  department: string
+  jurisdiction: string
+  supervisor: number
+  contact: string
+  departments: string[]
+  directory: { id: number; name: string; department: string }[]
+}
 export interface ResolutionUpdate {
+  actor?: string
+  actorId?: string
+  at?: number
   completion?: string
   id: string
-  status: IssueStatus | 'completed' | 'photo' | 'feedback'
+  status:
+    | IssueStatus
+    | 'completed'
+    | 'photo'
+    | 'feedback'
+    | 'priority'
+    | 'assigned'
+    | 'remark'
   label: string
   detail: string
   department: string
@@ -71,6 +89,16 @@ export interface ResolutionUpdate {
 }
 
 export interface CivicIssue {
+  classification?: Pick<DemoCase, 'detection' | 'department' | 'reason'>
+  rank?: {
+    band: 'critical' | 'high' | 'low'
+    score: number
+    factors: Record<string, number>
+    target: number
+    hours: number
+  }
+  officer?: number
+  originalPriority?: IssuePriority
   demo?: DemoCase
   avatar?: string
   id: string
@@ -133,7 +161,7 @@ export interface ActivityNotification {
 
 export interface DemoCase {
   detection: string
-  confidence: number
+
   department: string
   officer: string
   severity: string

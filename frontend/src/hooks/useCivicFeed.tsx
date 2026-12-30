@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import type {
+  Authority,
   CitizenAccount,
   DemoCase,
   ActivityNotification,
@@ -18,6 +19,7 @@ import type {
 import { api, readPhoto } from '@/utils/api'
 interface State {
   me: CitizenAccount
+  authority?: Authority
   staff: boolean
   issues: CivicIssue[]
   accounts: CitizenAccount[]
@@ -31,6 +33,7 @@ function useSession() {
   const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [selected, setSelected] = useState('')
+  const channel = useRef<BroadcastChannel | null>(null)
   const sequence = useRef(0)
   const refresh = useCallback(async () => {
     const version = ++sequence.current
@@ -43,11 +46,17 @@ function useSession() {
         setError('Could not load community data. Please retry.'),
       )
     update()
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel.current = new BroadcastChannel('civic-feed')
+      channel.current.onmessage = update
+    }
     window.addEventListener('focus', update)
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') update()
     }, 30000)
     return () => {
+      channel.current?.close()
+      channel.current = null
       clearInterval(timer)
       window.removeEventListener('focus', update)
     }
@@ -55,6 +64,7 @@ function useSession() {
   async function mutate(path: string, body: unknown = {}) {
     try {
       await api(path, body)
+      channel.current?.postMessage('refresh')
       await refresh()
       return true
     } catch (e) {
@@ -70,6 +80,7 @@ function useSession() {
     ready: state !== undefined,
     authenticated: !!state,
     me: state?.me!,
+    authority: state?.authority,
     staff: state?.staff,
     error,
     setError,
@@ -107,6 +118,7 @@ function useSession() {
           images,
         },
       )
+      channel.current?.postMessage('refresh')
       await refresh().catch(() => setError('Saved. Refresh to see the report.'))
       return ticket
     },

@@ -58,13 +58,17 @@ export function LoginPage({ register = false }: { register?: boolean }) {
       return setError('Passwords must match.')
     setPending(true)
     try {
-      const result = await api<{ recovery: string }>(
+      const result = await api<{ recovery: string; authority?: boolean }>(
         register ? 'register' : reset ? 'reset' : 'login',
         { ...values, remember: !!values.remember },
       )
       if (login) {
         await refresh()
-        navigate(location.state?.from || '/dashboard', { replace: true })
+        navigate(
+          location.state?.from ||
+            (result.authority ? '/municipal/dashboard' : '/dashboard'),
+          { replace: true },
+        )
       } else setCode(result.recovery)
     } catch (err) {
       setError((err as Error).message)

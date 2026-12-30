@@ -1,3 +1,4 @@
+import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { Hand } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
@@ -19,6 +20,14 @@ export function AffectedButton({
   compact = false,
   className,
 }: AffectedButtonProps) {
+  const { staff } = useCivicFeed()
+  if (staff)
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
+        <Hand size={14} aria-hidden="true" />
+        {count} affected
+      </span>
+    )
   return (
     <button
       type="button"

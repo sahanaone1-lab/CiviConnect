@@ -1,6 +1,6 @@
 # CivicConnect – Smart Complaint Management
 
-CivicConnect is a smart civic issue reporting and complaint management platform. Citizens can report local issues such as potholes, garbage overflow, drainage problems, water leakage, and broken streetlights. In later phases, the platform will use AI to classify complaints, assign priorities, detect duplicates, and route tickets to the appropriate municipal department.
+CivicConnect is a smart civic issue reporting and complaint management platform. Citizens can report local issues such as potholes, garbage overflow, drainage problems, water leakage, and broken streetlights. The municipal portal uses category and title rules to route reports, highlights possible duplicates and supports citizen review of completed work.
 
 ## Project Structure
 
@@ -98,11 +98,27 @@ Run both servers. Vite proxies `/api` to FastAPI on 127.0.0.1 port 8000. The bac
 - Save the recovery code before continuing to login. Resetting a password rotates this code and revokes all sessions. Remember Me extends the session from 12 hours to 30 days.
 - Reports require one to four JPEG, PNG or WebP images of at most 5 MB and 20 megapixels each. Photos are resized, re-encoded and stored in SQLite. Settings lets you add a public neighbourhood, bio and photo. Nearby discovery matches neighbourhood text in report locations.
 - A report's bell subscribes to issue activity. Follow an author from their profile. Affected By shows neighbours who marked your reports.
-- A local database administrator can grant municipal access to an existing test account. Run the following from the project root after replacing `staff_username` with the registered lowercase username. Refresh the page to see the municipal navigation.
+## Authority portal
+
+Start the API once to apply the additive SQLite schema. Local administrators can grant access to a registered test account using the following transaction from the repository root. Replace `staff_username` and choose an exact department name from `backend/app/workflow.py`. Use a dedicated staff account. A staff flag alone grants no authority access.
 
 ```sh
-sqlite3 backend/data/civic.sqlite "UPDATE citizens SET staff=1 WHERE handle='staff_username'"
+sqlite3 backend/data/civic.sqlite <<'SQL'
+PRAGMA foreign_keys=ON;
+BEGIN IMMEDIATE;
+UPDATE citizens SET staff=1 WHERE handle='staff_username';
+INSERT INTO authority_scope(citizen,department,supervisor,jurisdiction)
+ SELECT id,'Roads and Infrastructure Department',0,'Chennai'
+ FROM citizens WHERE handle='staff_username';
+COMMIT;
+SQL
 ```
+
+Officers work within their department. A supervisor (supervisor=1) can change priority and assign staff within scope, with a mandatory recorded reason. The explicit department `*` grants cross-department access. Jurisdiction is a profile label. Demo and regular staff work in separate queues. Disable an account's authority access by setting its staff flag to 0. Profiles and citizen reports remain visible in the authenticated social feed.
+
+Sign in at `/login`. The authority home is `/municipal/dashboard`. Management, individual tickets and Completed Issues open in separate tabs using the same HttpOnly session cookie. Use another browser profile for the citizen. Only the reporting citizen can confirm or reopen a resolution. Enter a reason in the feedback field to reopen. Resolution photos are uploaded with the confirmed work submission.
+
+The Critical, High and Low queues have configurable targets of 24, 72 and 168 hours since submission. Set `CIVIC_TARGET_CRITICAL`, `CIVIC_TARGET_HIGH` or `CIVIC_TARGET_LOW` before starting the server. Existing Medium records retain their priority and appear under Low for Footpaths & Parks or Other, and High otherwise. Within a queue, score combines severity, safety and public facility keywords, affected residents and age in days. The detail page shows each contribution. No verified population density, coordinates or live AI predictions are available. Duplicate suggestions use category, locality and text overlap. CSV downloads exclude free text, resident identity, exact location and images.
 
 ## Storage and deployment
 
@@ -118,6 +134,8 @@ Run in the activated backend environment. Tests use temporary SQLite storage.
 pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
 ```
+
+For the browser workflow run `npm run test:authority` from frontend after installing dependencies. It launches Chrome, a temporary API and a local Vite server with isolated SQLite data. It uses `backend/.venv/bin/python` by default. Set PYTHON to an absolute interpreter path if needed.
 
 ## Team & Git Workflow
 
@@ -139,13 +157,11 @@ This project is developed collaboratively by a 5-member team using one shared Gi
 
 ## Hackathon demo
 
-Run `python -m app.seed_demo` once in the activated backend environment. This local administrator command creates 15 fictional residents, one demo coordinator, 15 reports and the associated interactions and updates. Reruns leave existing records and credentials alone. A conflicting username stops the initial import. No data is seeded at server startup.
+Run `python -m app.seed_authority` in the activated backend environment. This includes the original `app.seed_demo` fixtures and adds two department officers and four reports. Reruns preserve existing reports and credentials. No fixtures are created at server startup.
 
-Open `backend/data/demo-credentials.txt` locally for the generated passwords. Keep this file private. It is excluded from Git. When using a custom CIVIC_DATA directory, use the same directory for seeding and serving.
+- Open `backend/data/demo-credentials.txt` privately for the coordinator `demo_authority` and the 15 residents.
+- Open `backend/data/authority-credentials.txt` for `demo_roads` and `demo_water`. Both files use the configured CIVIC_DATA directory and are excluded from Git.
+- Use the coordinator to open Complaint Management and search for “Deep pothole near the school crossing”. Open the ticket, mark it viewed, start work, add a remark, then attach a fictional repair photo and enter resolution remarks. Confirm the submission.
+- Sign in as `priya_sharma` in a private window. Review the notification and confirm or reopen. Check the authority archive and timeline.
 
-1. Sign in as `priya_sharma`. Check My Complaints for the water leak awaiting confirmation. Open it to compare the original photo and the completion photo on the timeline.
-2. To demonstrate the full workflow, submit a new Footpaths & Parks complaint using `backend/demo_media/d2.jpg`. Copy the ticket ID.
-3. In a separate private browser window, sign in as `demo_authority`. Open Complaint Management, search for the ticket, publish work updates and choose Work completed. Attach `backend/demo_media/d3.jpg` and publish the confirmation request.
-4. Return to Priya’s window. Open Notifications and select the new alert. Review the photo, leave feedback and confirm or reopen.
-
-Only demo accounts generate simulated cases. The demo coordinator can manage all six simulated departments and cannot update regular complaints. The classifier uses category and title examples, not live computer vision. Confidence values and officer activity are fictional. All demo portraits and issue photos are synthetic.
+All demo portraits, photos, classifications and department activity are fictional. No government service is contacted.

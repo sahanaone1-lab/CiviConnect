@@ -38,3 +38,16 @@ CREATE TABLE IF NOT EXISTS demo_cases (
 CREATE TABLE IF NOT EXISTS completion_photos (
  event INTEGER PRIMARY KEY REFERENCES activity, image BLOB NOT NULL
 );
+
+-- Staff alone grants no authority. '*' explicitly coordinates all departments.
+CREATE TABLE IF NOT EXISTS authority_scope (
+ citizen INTEGER PRIMARY KEY REFERENCES citizens,
+ department TEXT NOT NULL, supervisor INTEGER NOT NULL DEFAULT 0 CHECK(supervisor IN (0,1)),
+ jurisdiction TEXT NOT NULL, contact TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS assignments (
+ report INTEGER PRIMARY KEY REFERENCES reports,
+ department TEXT NOT NULL, officer INTEGER REFERENCES authority_scope(citizen),
+ original_priority TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_by_report ON activity(report,created,id);

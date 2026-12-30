@@ -217,9 +217,8 @@ export function ReportIssuePage() {
                     Reports list.
                     {submitted?.demo && (
                       <span className="block mt-2">
-                        Demo AI classification · {submitted.demo.detection} (
-                        {submitted.demo.confidence}%) · Assigned to{' '}
-                        {submitted.department} in simulation.{' '}
+                        Demo AI classification · {submitted.demo.detection} ·
+                        Assigned to {submitted.department} in simulation.{' '}
                         <button
                           type="button"
                           className="underline"

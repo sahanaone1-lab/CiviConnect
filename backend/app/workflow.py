@@ -76,7 +76,10 @@ LABELS = {
     "verified": "Viewed by authority",
     "in_progress": "In progress",
     "awaiting": "Awaiting citizen confirmation",
-    "resolved": "Resolved",
+    "resolved": "Confirmed resolved",
+    "assigned": "Reassigned",
+    "priority": "Priority changed",
+    "remark": "Authority remark",
     "reopened": "Reopened",
     "completed": "Work completed",
     "photo": "Resolution photograph uploaded",
@@ -103,7 +106,6 @@ def case(conn, rid):
 def describe(row):
     return dict(
         detection=row["detection"],
-        confidence=row["confidence"],
         officer=row["officer"],
         reason=row["rationale"],
         severity=row["severity"],
@@ -125,7 +127,7 @@ def record(conn, rid, actor, kind, text, created=None, notify=(), image=None):
     return event
 
 
-def classify(conn, rid, uid, category, title):
+def prediction(category, title):
     example = EXAMPLES[category]
     lower = title.lower()
     if "manhole" in lower:
@@ -160,11 +162,29 @@ def classify(conn, rid, uid, category, title):
             "medium",
             "Poor hygiene affects visitors.",
         )
-    detection, score, dept, severity, reason = example
-    conn.execute(
-        "INSERT INTO demo_cases VALUES(?,NULL,?,?,?,?,?,?)",
-        (rid, detection, score, dept, OFFICERS[dept], severity, reason),
-    )
+    return example
+
+
+def classify(conn, rid, uid, category, title):
+    from . import authority as auth
+
+    lower = title.lower()
+    detection, score, dept, severity, reason = prediction(category, title)
+    severity = auth.band(severity, category)
+    if (
+        "pothole" in lower and any(w in lower for w in ("deep", "danger", "large"))
+    ) or any(
+        w in lower for w in ("severe waterlogging", "major overflow", "burst main")
+    ):
+        severity = "critical"
+        reason = "Reported severe damage presents an immediate public safety risk."
+    demo = demo_account(conn, uid)
+    if demo:
+        conn.execute(
+            "INSERT INTO demo_cases VALUES(?,NULL,?,?,?,?,?,?)",
+            (rid, detection, score, dept, OFFICERS[dept], severity, reason),
+        )
+    conn.execute("INSERT INTO assignments VALUES(?,?,NULL,?)", (rid, dept, severity))
     conn.execute(
         "UPDATE reports SET priority=?,status='forwarded' WHERE id=?", (severity, rid)
     )
@@ -173,124 +193,14 @@ def classify(conn, rid, uid, category, title):
         rid,
         uid,
         "status",
-        f"classified|Demo AI classification · {detection} ({score}%)",
+        f"classified|Rule-based classification · {detection} · {reason}",
     )
     record(
         conn,
         rid,
         uid,
         "status",
-        f"forwarded|Demo assignment to {OFFICERS[dept]} · {dept}",
-        notify=[uid],
+        f"forwarded|{severity.title()} priority · {dept}",
+        notify=auth.recipients(conn, rid) | {uid},
     )
-    return describe(case(conn, rid))
-
-
-def change(conn, r, uid, staff, body, image):
-    rid = r["id"]
-    current = r["status"]
-    demo = case(conn, rid)
-    text = body.text.strip()
-    priority = r["priority"]
-    recipients = {
-        row[0]
-        for row in conn.execute(
-            "SELECT citizen FROM reactions WHERE report=? AND kind='follow'", (rid,)
-        )
-    }
-    if body.kind == "status":
-        if not staff or (demo_account(conn, uid) and not demo):
-            raise HTTPException(403, "Only assigned staff may update this report.")
-        if not text:
-            raise HTTPException(400, "Describe the public update.")
-        status = body.status
-        priority = body.priority
-        if demo:
-            if current in ("resolved", "awaiting"):
-                raise HTTPException(409, "Waiting for the reporting citizen.")
-            if status == "resolved":
-                status = "awaiting"
-            if status == "awaiting" and not image:
-                raise HTTPException(
-                    400, "Upload a completion photo before requesting confirmation."
-                )
-            if image and status != "awaiting":
-                raise HTTPException(
-                    400,
-                    "Choose Request citizen confirmation to attach the completed work.",
-                )
-            if status in ("reported", "classified", "forwarded", "reopened"):
-                raise HTTPException(400, "Select a work status.")
-            if status == "verified" and current == "in_progress":
-                raise HTTPException(409, "Work has already started.")
-            if current in ("reported", "classified"):
-                if current == "reported":
-                    record(
-                        conn,
-                        rid,
-                        uid,
-                        "status",
-                        f"classified|Demo classification · {demo['detection']}",
-                    )
-                record(
-                    conn, rid, uid, "status", f"forwarded|Received by {demo['officer']}"
-                )
-            if (
-                current in ("reported", "classified", "forwarded", "reopened")
-                and status != "verified"
-            ):
-                record(
-                    conn, rid, uid, "status", f"verified|Reviewed by {demo['officer']}"
-                )
-            if status == "awaiting":
-                if current != "in_progress":
-                    record(conn, rid, uid, "status", "in_progress|Work initiated")
-                record(conn, rid, uid, "status", "completed|" + text)
-                record(
-                    conn,
-                    rid,
-                    uid,
-                    "status",
-                    "photo|Completion photo attached",
-                    image=image,
-                    notify=[r["author"]],
-                )
-                text = "Please review the repair and confirm or reopen."
-        recipients.add(r["author"])
-    else:
-        if not demo or uid != r["author"]:
-            raise HTTPException(403, "Only the reporting citizen may respond.")
-        if body.kind == "confirm" and current == "awaiting":
-            status = "resolved"
-            text = text or "Citizen confirmed resolution."
-        elif body.kind == "reopen" and current in ("awaiting", "resolved"):
-            status = "reopened"
-            text = text or "Citizen requested another site check."
-        elif (
-            body.kind == "feedback"
-            and current in ("awaiting", "resolved", "reopened")
-            and text
-        ):
-            status = "feedback"
-        else:
-            raise HTTPException(409, "Check the current status and your feedback.")
-        recipients.update(
-            x[0]
-            for x in conn.execute(
-                "SELECT c.id FROM citizens c JOIN demo_accounts d ON c.id=d.citizen WHERE staff=1"
-            )
-        )
-    recipients.discard(uid)
-    if status != "feedback":
-        conn.execute(
-            "UPDATE reports SET status=?,priority=? WHERE id=?", (status, priority, rid)
-        )
-    record(
-        conn,
-        rid,
-        uid,
-        "status",
-        status + "|" + text,
-        notify=recipients,
-        image=image if not demo else None,
-    )
+    return describe(case(conn, rid)) if demo else None

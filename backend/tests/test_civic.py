@@ -134,7 +134,7 @@ class CivicTest(unittest.TestCase):
         ]:
             self.assertTrue(issue[key])
         result = owner.get("/api/state").json()
-        self.assertEqual(len(result["notifications"]), 2)
+        self.assertEqual(len(result["notifications"]), 3)
         self.assertEqual(result["affectedByUsers"][0]["userHandle"], "neighbour")
         owner.post("/api/read", json={})
         self.assertFalse(owner.get("/api/state").json()["notifications"][0]["unread"])
@@ -142,9 +142,9 @@ class CivicTest(unittest.TestCase):
         self.assertEqual(owner.post(url, json=change).status_code, 403)
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("UPDATE citizens SET staff=1 WHERE handle='author'")
-        self.assertEqual(owner.post(url, json=change).status_code, 200)
+        self.assertEqual(owner.post(url, json=change).status_code, 403)
         self.assertEqual(
-            neighbour.get("/api/state").json()["issues"][0]["status"], "resolved"
+            neighbour.get("/api/state").json()["issues"][0]["status"], "forwarded"
         )
         for kind in ["affected", "bookmark", "follow"]:
             self.assertEqual(neighbour.post(url, json=dict(kind=kind)).status_code, 200)
@@ -204,10 +204,27 @@ class CivicTest(unittest.TestCase):
             change = dict(kind="status", status="awaiting", text="Repaired")
             self.assertEqual(owner.post(url, json=change).status_code, 403)
             self.assertEqual(staff.post(url, json=change).status_code, 400)
+            ready = {**change, "images": [picture(), picture()], "confirmed": True}
+            self.assertEqual(staff.post(url, json=ready).status_code, 409)
+            for stage in ["verified", "verified", "in_progress"]:
+                self.assertEqual(
+                    staff.post(
+                        url, json={"kind": "status", "status": stage}
+                    ).status_code,
+                    200,
+                )
             self.assertEqual(
-                staff.post(url, json={**change, "completion": picture()}).status_code,
-                200,
+                staff.post(url, json={**ready, "confirmed": False}).status_code, 400
             )
+            self.assertEqual(
+                staff.post(url, json={**ready, "images": []}).status_code, 400
+            )
+            self.assertEqual(staff.post(url, json=ready).status_code, 200)
+            self.assertEqual(staff.post(url, json=ready).status_code, 409)
+            updates = owner.get("/api/state").json()["issues"][0]["updates"]
+            self.assertEqual(sum(u["status"] == "verified" for u in updates), 1)
+            self.assertEqual(sum(bool(u.get("completion")) for u in updates), 2)
+            self.assertEqual(owner.post(url, json={"kind": "reopen"}).status_code, 409)
             self.assertEqual(other.post(url, json={"kind": "confirm"}).status_code, 403)
             for kind in ["feedback", "confirm", "reopen"]:
                 self.assertEqual(

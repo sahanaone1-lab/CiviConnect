@@ -5,6 +5,7 @@ import {
   Megaphone,
   MessageSquare,
 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
@@ -18,6 +19,7 @@ const ICON_MAP = {
 
 export function NotificationsPage() {
   const {
+    staff,
     notifications,
     mutate,
     unreadCount,
@@ -26,6 +28,7 @@ export function NotificationsPage() {
     markAllNotificationsRead,
   } = useCivicFeed()
 
+  const navigate = useNavigate()
   return (
     <div className="flex flex-col">
       <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 py-3.5 backdrop-blur-md sm:px-5 md:top-0">
@@ -66,7 +69,10 @@ export function NotificationsPage() {
               key={item.id}
               type="button"
               onClick={() => {
-                if (linkedIssue) openIssueDetails(linkedIssue)
+                if (linkedIssue)
+                  staff
+                    ? navigate('/municipal/complaints/' + linkedIssue.id)
+                    : openIssueDetails(linkedIssue)
                 if (item.unread) void mutate('read/' + item.id)
               }}
               className={cn(

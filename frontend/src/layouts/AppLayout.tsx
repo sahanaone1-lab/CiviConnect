@@ -29,6 +29,9 @@ export function AppLayout({
   const { isOpen, setIsOpen, open, close } = useMobileMenu()
   const { pathname } = useLocation()
   const {
+    refresh,
+    setError,
+    staff,
     unreadCount,
     selectedIssue,
     closeIssueDetails,
@@ -40,7 +43,11 @@ export function AppLayout({
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [pathname])
+    if (staff)
+      refresh().catch(() =>
+        setError('Unable to refresh complaints. Please retry.'),
+      )
+  }, [pathname, staff, refresh, setError])
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-background text-foreground">
       {/* Centered 3-Column Civic Platform Frame */}
@@ -78,10 +85,13 @@ export function AppLayout({
               />
             </Button>
 
-            <BrandLogo to="/dashboard" showSubtitle={false} />
+            <BrandLogo
+              to={staff ? '/municipal/dashboard' : '/dashboard'}
+              showSubtitle={false}
+            />
 
             <Link
-              to="/notifications"
+              to={staff ? '/municipal/notifications' : '/notifications'}
               aria-label="Notifications"
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
             >
@@ -105,7 +115,11 @@ export function AppLayout({
             <div
               className={cn(
                 'mx-auto w-full',
-                feedMode ? 'max-w-[740px] lg:max-w-none' : 'max-w-4xl',
+                feedMode
+                  ? 'max-w-[740px] lg:max-w-none'
+                  : staff
+                    ? 'max-w-6xl'
+                    : 'max-w-4xl',
               )}
             >
               <div className="route" key={pathname}>
@@ -120,7 +134,7 @@ export function AppLayout({
       </div>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <MobileBottomNav />
+      {!staff && <MobileBottomNav />}
 
       {/* Shared Issue Detail & Resolution Updates Modal */}
       <IssueDetailDialog

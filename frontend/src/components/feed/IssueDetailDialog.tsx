@@ -177,26 +177,17 @@ export function IssueDetailDialog({
                 Demo AI classification
               </h4>
               <p>
-                {issue.demo.detection} · {issue.demo.confidence}% confidence ·{' '}
-                {issue.demo.severity} severity
+                {issue.demo.detection} · {issue.demo.severity} severity
               </p>
               <p>Category · {issue.category}</p>
               <p>
-                Recommended department · {issue.department} ·{' '}
+                Recommended department · {issue.demo.department} ·{' '}
                 {issue.demo.officer}
               </p>
               <p>
                 Demo priority · {issue.priority} ·{' '}
-                {issue.priority !== issue.demo.severity
-                  ? [...issue.updates]
-                      .reverse()
-                      .find(
-                        (u) =>
-                          u.status === 'in_progress' ||
-                          u.status === 'completed' ||
-                          u.status === 'verified',
-                      )?.detail
-                  : issue.demo.reason}
+                {issue.updates.filter((u) => u.status === 'priority').at(-1)
+                  ?.detail ?? issue.demo.reason}
               </p>
               <p>
                 Simulated results and department activity. No live image
@@ -228,7 +219,7 @@ export function IssueDetailDialog({
                         {update.label}
                       </span>
                       <span className="text-muted-foreground">
-                        {update.timestamp}
+                        {update.actor} · {update.timestamp}
                       </span>
                     </div>
                     <p className="text-muted-foreground">{update.detail}</p>
@@ -252,8 +243,7 @@ export function IssueDetailDialog({
             </ol>
           </div>
 
-          {issue.demo &&
-            issue.isMine &&
+          {issue.isMine &&
             ['awaiting', 'resolved', 'reopened'].includes(issue.status) && (
               <div className="space-y-3">
                 <label className="text-sm font-semibold">
@@ -263,7 +253,7 @@ export function IssueDetailDialog({
                     className="block w-full border border-input rounded-lg p-3 text-sm font-normal"
                     value={feedback}
                     onChange={(e) => setFeedback(e.target.value)}
-                    placeholder="Tell the crew what you observed"
+                    placeholder="Describe the issue to reopen, or leave feedback"
                   />
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -282,7 +272,7 @@ export function IssueDetailDialog({
                       size="sm"
                       variant="outline"
                       className="rounded-full"
-                      disabled={sending}
+                      disabled={sending || !feedback.trim()}
                       onClick={() => respond('reopen')}
                     >
                       Reopen complaint
