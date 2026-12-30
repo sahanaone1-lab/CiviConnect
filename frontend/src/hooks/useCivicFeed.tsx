@@ -87,7 +87,6 @@ function useSession() {
     selectedIssue: issues.find((i) => i.id === selected) ?? null,
     openIssueDetails: (i: CivicIssue) => setSelected(i.id),
     closeIssueDetails: () => setSelected(''),
-    toggleLike: (id: string) => act(id, 'like'),
     toggleAffected: (id: string) => act(id, 'affected'),
     toggleFollow: (id: string) => act(id, 'follow'),
     toggleBookmark: (id: string) => act(id, 'bookmark'),

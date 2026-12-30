@@ -118,7 +118,7 @@ export function IssueDetailDialog({
             </span>
           </div>
 
-          <p className="text-sm leading-relaxed text-foreground">
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
             {issue.description}
           </p>
 

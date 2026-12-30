@@ -2,7 +2,6 @@ import {
   CheckCheck,
   CheckCircle2,
   Hand,
-  Heart,
   Megaphone,
   MessageSquare,
 } from 'lucide-react'
@@ -11,7 +10,6 @@ import { useCivicFeed } from '@/hooks/useCivicFeed'
 import { cn } from '@/utils/cn'
 
 const ICON_MAP = {
-  like: { icon: Heart, className: 'bg-muted text-primary' },
   affected: { icon: Hand, className: 'bg-muted text-foreground' },
   comment: { icon: MessageSquare, className: 'bg-muted text-primary' },
   status: { icon: CheckCircle2, className: 'bg-muted text-foreground' },

@@ -627,20 +627,77 @@ footer .brand {
   margin-top: 3px;
   color: var(--muted-foreground);
 }
-@media (max-width: 1149px) {
-  .rail:not(.drawer) {
-    width: 84px;
-  }
-  .rail:not(.drawer) span,
-  .rail:not(.drawer) b {
-    display: none;
-  }
-  .rail:not(.drawer) > div {
-    flex-direction: column;
-  }
-  .rail:not(.drawer) .brand {
-    margin-inline: 5px;
-  }
+.desktop-sidebar {
+  width: 84px;
+}
+.desktop-sidebar .rail {
+  width: 100%;
+  overflow-x: hidden;
+  box-shadow: 1px 0 var(--border);
+}
+/* Outside the scrollable icon column so even long labels remain visible. */
+.rail-tip {
+  position: absolute;
+  left: calc(100% - 8px);
+  transform: translateY(-50%);
+  pointer-events: none;
+  width: max-content;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--pine);
+  color: var(--mist);
+  font-size: 12px;
+  font-weight: 550;
+  box-shadow: 0 3px 10px rgb(18 59 54 / 16%);
+  animation: tip-in 140ms ease-out;
+}
+@keyframes tip-in {
+  from { opacity: 0; }
+}
+.desktop-sidebar .brand {
+  margin-inline: 5px;
+}
+.desktop-sidebar .brand img {
+  flex: none;
+}
+.desktop-sidebar nav a {
+  position: relative;
+  overflow: hidden;
+}
+.desktop-sidebar nav b {
+  position: absolute;
+  top: 3px;
+  left: 28px;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 4px;
+}
+.desktop-sidebar .pill,
+.desktop-sidebar .rail-account button {
+  justify-content: flex-start;
+  padding-left: 14.5px;
+  gap: 15px;
+  overflow: hidden;
+}
+.desktop-sidebar .rail-account {
+  flex-direction: column;
+  align-items: stretch;
+}
+.desktop-sidebar .rail-account a {
+  padding-left: 6px;
+  gap: 12px;
+}
+.desktop-sidebar .rail-account button {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  min-height: 44px;
+  border-radius: 28px;
+}
+.desktop-sidebar .rail-account button:hover {
+  background: var(--mist);
 }
 .form.settings {
   width: 100%;
@@ -648,21 +705,6 @@ footer .brand {
 }
 .profile-cover {
   background: url(/city.png) center 83% / cover;
-}
-.like {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-size: 13px;
-  min-height: 40px;
-  min-width: 40px;
-  border-radius: 20px;
-}
-.like:hover,
-.like[aria-pressed='true'] {
-  color: var(--jade);
-  background: var(--mist);
 }
 .post-actions button {
   min-height: 40px;

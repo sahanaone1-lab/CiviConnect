@@ -319,7 +319,6 @@ class Action(BaseModel):
         "affected",
         "bookmark",
         "follow",
-        "like",
         "share",
         "comment",
         "status",
@@ -362,13 +361,9 @@ def action(rid: int, body: Action, user=Depends(current), conn=Depends(db)):
         ).rowcount:
             return
         conn.execute("INSERT INTO reactions(citizen,report,kind) VALUES(?,?,?)", args)
-        if kind not in ("affected", "like"):
+        if kind != "affected":
             return
-        text = (
-            "liked your report"
-            if kind == "like"
-            else "also marked this issue as affected"
-        )
+        text = "also marked this issue as affected"
     event = conn.execute(
         "INSERT INTO activity(citizen,report,kind,body) VALUES(?,?,?,?)",
         (uid, rid, kind, text),
@@ -462,8 +457,6 @@ def state(request: Request, conn=Depends(db)):
             ],
             shareCount=r["shares"],
             affectedCount=0,
-            likeCount=0,
-            isLiked=False,
             isAffectedByMe=False,
             isBookmarked=False,
             isFollowing=False,
@@ -473,15 +466,14 @@ def state(request: Request, conn=Depends(db)):
         issue["images"].append(dict(url=f"/api/image/photo/{pid}", alt=issue["title"]))
         issue["imageUrl"] = issue["images"][0]["url"]
     for actor, rid, kind, created in conn.execute(
-        "SELECT * FROM reactions ORDER BY created DESC"
+        "SELECT * FROM reactions WHERE kind IN ('affected','follow','bookmark') ORDER BY created DESC"
     ):
         issue = issues[rid]
-        if kind in ("like", "affected"):
-            issue[kind + "Count"] += 1
+        if kind == "affected":
+            issue["affectedCount"] += 1
         if actor == uid:
             issue[
                 {
-                    "like": "isLiked",
                     "affected": "isAffectedByMe",
                     "bookmark": "isBookmarked",
                     "follow": "isFollowing",
@@ -499,7 +491,7 @@ def state(request: Request, conn=Depends(db)):
             )
     notifications = []
     for event, actor, rid, kind, body, created, unread in conn.execute(
-        "SELECT a.*,b.unread FROM activity a LEFT JOIN alerts b ON b.event=a.id AND b.citizen=? ORDER BY a.created,a.id",
+        "SELECT a.*,b.unread FROM activity a LEFT JOIN alerts b ON b.event=a.id AND b.citizen=? WHERE a.kind IN ('affected','comment','status') ORDER BY a.created,a.id",
         (uid,),
     ):
         issue = issues[rid]

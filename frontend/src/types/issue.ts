@@ -73,8 +73,6 @@ export interface ResolutionUpdate {
 export interface CivicIssue {
   demo?: DemoCase
   avatar?: string
-  likeCount: number
-  isLiked: boolean
   id: string
   ticketCode: string
   authorName: string
@@ -125,7 +123,7 @@ export interface MunicipalUpdateItem {
 
 export interface ActivityNotification {
   id: string
-  type: 'like' | 'affected' | 'comment' | 'status' | 'announcement'
+  type: 'affected' | 'comment' | 'status' | 'announcement'
   title: string
   description: string
   timeAgo: string
