@@ -29,8 +29,6 @@ export function AppLayout({
   const { isOpen, setIsOpen, open, close } = useMobileMenu()
   const { pathname } = useLocation()
   const {
-    refresh,
-    setError,
     staff,
     unreadCount,
     selectedIssue,
@@ -43,11 +41,7 @@ export function AppLayout({
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-    if (staff)
-      refresh().catch(() =>
-        setError('Unable to refresh complaints. Please retry.'),
-      )
-  }, [pathname, staff, refresh, setError])
+  }, [pathname])
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-background text-foreground">
       {/* Centered 3-Column Civic Platform Frame */}

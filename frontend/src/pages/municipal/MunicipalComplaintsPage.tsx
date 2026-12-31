@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { FeedEnd, useCivicFeed } from '@/hooks/useCivicFeed'
 import type { CivicIssue } from '@/types/issue'
 import {
   levels,
@@ -13,7 +13,6 @@ import {
   date,
   field,
   order,
-  Ticket,
   Tickets,
 } from './records'
 
@@ -66,21 +65,56 @@ export function MunicipalComplaintsPage({
 }: {
   mode?: 'active' | 'explore' | 'completed'
 }) {
-  const { issues } = useCivicFeed()
-  const [params] = useSearchParams()
+  const { issues, hasMore, setFiltered } = useCivicFeed()
+  const [params, updateParams] = useSearchParams()
   const [q, search] = useState('')
   const [area, setArea] = useState(params.get('area'))
   const [filters, set] = useState<Record<string, string>>({})
+  const [sort, sortBy] = useState('Highest priority')
   const complete = mode === 'completed'
   const board = mode === 'active'
-  const base = issues.filter((i) => mode === 'explore' || done(i) === complete)
+  const closed = complete || (board && params.has('completed'))
+  const status =
+    board && closed
+      ? params.get('completed') === 'resolved'
+        ? stages.resolved
+        : stages.awaiting
+      : filters.Status
+  const base = issues.filter((i) => mode === 'explore' || done(i) === closed)
+  const [exporting, setExporting] = useState(false)
+  const filtered = Boolean(
+    area || q || exporting || Object.values(filters).some(Boolean),
+  )
+  useEffect(() => {
+    if (mode !== 'explore') return
+    setFiltered(filtered)
+    return () => setFiltered(false)
+  }, [filtered, mode, setFiltered])
+  function changeFilter(key: string, value: string) {
+    if (board && key === 'Status') {
+      const next = new URLSearchParams(params)
+      if (value === stages.awaiting || value === stages.resolved)
+        next.set(
+          'completed',
+          value === stages.awaiting ? 'awaiting' : 'resolved',
+        )
+      else next.delete('completed')
+      updateParams(next, { replace: true })
+      if (closed !== next.has('completed')) {
+        set({
+          Priority: filters.Priority || '',
+          Status: next.has('completed') ? '' : value,
+        })
+        return
+      }
+    }
+    set({ ...filters, [key]: value })
+  }
   const options: Record<string, string[]> = {
     Priority: [...levels],
-    Status: board
-      ? ['Submitted', 'Viewed', 'In Progress', 'Reopened']
-      : complete
-        ? [stages.awaiting, stages.resolved]
-        : [...new Set(Object.values(stages))],
+    Status: complete
+      ? [stages.awaiting, stages.resolved]
+      : [...new Set(Object.values(stages))],
     Category: [...new Set(base.map((i) => i.category))],
     Department: [...new Set(base.map((i) => i.department))],
     ...(complete
@@ -102,7 +136,7 @@ export function MunicipalComplaintsPage({
         .toLowerCase()
         .includes(q.toLowerCase().trim()) &&
       (!filters.Priority || i.rank!.band === filters.Priority) &&
-      (!filters.Status || stages[i.status] === filters.Status) &&
+      (!status || stages[i.status] === status) &&
       (!filters.Category || i.category === filters.Category) &&
       (!filters.Department || i.department === filters.Department) &&
       (!filters['Original priority'] ||
@@ -112,7 +146,31 @@ export function MunicipalComplaintsPage({
           timeZone: 'Asia/Kolkata',
         }) === filters.date),
   )
+  if (board)
+    items.sort((a, b) => {
+      switch (sort) {
+        case 'Recently submitted':
+          return b.createdAtMs - a.createdAtMs
+        case 'Oldest complaints':
+          return a.createdAtMs - b.createdAtMs
+        case 'Most affected citizens':
+          return b.affectedCount - a.affectedCount
+        case 'Longest pending':
+          return b.rank!.hours - a.rank!.hours || a.createdAtMs - b.createdAtMs
+        default:
+          return (
+            levels.indexOf(a.rank!.band) - levels.indexOf(b.rank!.band) ||
+            order(a, b)
+          )
+      }
+    })
   if (complete) items.sort((a, b) => completedAt(b) - completedAt(a))
+  useEffect(() => {
+    if (exporting && !hasMore) {
+      if (items.length) exportRecords(items)
+      setExporting(false)
+    }
+  }, [exporting, hasMore, items])
   return (
     <section className="space-y-5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -125,11 +183,11 @@ export function MunicipalComplaintsPage({
         </h1>
         <Button
           variant="outline"
-          disabled={!items.length}
-          onClick={() => exportRecords(items)}
+          disabled={exporting || (!hasMore && !items.length)}
+          onClick={() => (hasMore ? setExporting(true) : exportRecords(items))}
         >
           <Download />
-          Export CSV
+          {exporting ? 'Preparing CSV…' : 'Export CSV'}
         </Button>
       </div>
       <input
@@ -146,15 +204,37 @@ export function MunicipalComplaintsPage({
             className={field + ' flex-1 basis-36 capitalize'}
             key={k}
             aria-label={k}
-            value={filters[k] ?? ''}
-            onChange={(e) => set({ ...filters, [k]: e.target.value })}
+            value={(k === 'Status' ? status : filters[k]) ?? ''}
+            onChange={(e) => changeFilter(k, e.target.value)}
           >
-            <option value="">{k}</option>
+            <option value="">
+              {board && k === 'Priority' ? 'All Complaints' : k}
+            </option>
             {values.map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>
+                {v.charAt(0).toUpperCase() + v.slice(1)}
+              </option>
             ))}
           </select>
         ))}
+        {board && (
+          <select
+            className={field + ' flex-1 basis-44'}
+            aria-label="Sort complaints"
+            value={sort}
+            onChange={(e) => sortBy(e.target.value)}
+          >
+            {[
+              'Highest priority',
+              'Recently submitted',
+              'Oldest complaints',
+              'Most affected citizens',
+              'Longest pending',
+            ].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
         {complete && (
           <label className="text-sm">
             Completion date{' '}
@@ -170,57 +250,23 @@ export function MunicipalComplaintsPage({
           variant="ghost"
           onClick={() => {
             setArea(null)
+            updateParams({}, { replace: true })
             search('')
             set({})
+            sortBy('Highest priority')
           }}
         >
           Clear
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        {items.length} complaints {area && '· Active in ' + area}
-        {board &&
-          '· Ranked within each queue by severity, risk, affected residents, age and nearby facilities.'}
+        {items.length} complaints{' '}
+        {hasMore &&
+          (mode === 'explore' && !filtered ? 'loaded' : '· Loading more…')}{' '}
+        {area && '· Active in ' + area}
       </p>
-      {board ? (
-        <div className="grid lg:grid-cols-3 gap-4">
-          {levels.map((level) => {
-            const list = items.filter((i) => i.rank!.band === level).sort(order)
-            return (
-              <section key={level} className="min-w-0 space-y-3">
-                <h2 className="flex gap-2 items-center uppercase font-bold text-sm">
-                  <span
-                    className={
-                      'size-2 rounded-full ' +
-                      (level === 'critical'
-                        ? 'bg-red-500'
-                        : level === 'high'
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-600')
-                    }
-                  />
-                  {level} priority{' '}
-                  <span className="rounded-full bg-card px-2">
-                    {list.length}
-                  </span>
-                </h2>
-                <div className="grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col lg:[&>a]:shrink-0 lg:max-h-[calc(100dvh-18rem)] lg:min-h-72 lg:overflow-y-auto p-1">
-                  {list.map((i) => (
-                    <Ticket key={i.id} issue={i} />
-                  ))}
-                  {!list.length && (
-                    <p className="bg-card p-5 rounded-xl text-sm">
-                      No {level} priority complaints match these filters.
-                    </p>
-                  )}
-                </div>
-              </section>
-            )
-          })}
-        </div>
-      ) : (
-        <Tickets items={items} />
-      )}
+      <Tickets items={items} />
+      {mode === 'explore' && <FeedEnd />}
     </section>
   )
 }

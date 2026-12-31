@@ -30,6 +30,7 @@ const PRIORITIES: Array<'all' | IssuePriority> = [
 export function ExplorePage() {
   const {
     issues,
+    hasMore,
     searchQuery,
     setSearchQuery,
     toggleAffected,
@@ -45,10 +46,11 @@ export function ExplorePage() {
     const ticket = params.get('issue')
     if (!ticket) return
     const item = issues.find((i) => i.ticketCode === ticket)
+    if (!item && hasMore) return
     if (item) openIssueDetails(item)
     else setSearchQuery(ticket)
     setParams({}, { replace: true })
-  }, [params, issues])
+  }, [params, issues, hasMore])
   const [category, setCategory] = useState<'All' | IssueCategory>('All')
   const [priority, setPriority] = useState<'all' | IssuePriority>('all')
   const [sortBy, setSortBy] = useState<'affected' | 'newest'>('affected')

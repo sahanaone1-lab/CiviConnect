@@ -73,6 +73,11 @@ export function NotificationsPage() {
                   staff
                     ? navigate('/municipal/complaints/' + linkedIssue.id)
                     : openIssueDetails(linkedIssue)
+                else if (item.issueId)
+                  navigate(
+                    (staff ? '/municipal/complaints/' : '/complaints/') +
+                      item.issueId,
+                  )
                 if (item.unread) void mutate('read/' + item.id)
               }}
               className={cn(

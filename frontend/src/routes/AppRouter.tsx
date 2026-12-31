@@ -1,3 +1,4 @@
+import { CitizenComplaintPage } from '@/pages/citizen/CitizenComplaintPage'
 import {
   BrowserRouter,
   Route,
@@ -31,15 +32,40 @@ import {
 } from '@/pages/municipal/MunicipalDashboardPage'
 
 function Gate({ staff = false }: { staff?: boolean }) {
-  const { ready, authenticated, issues, staff: allowed } = useCivicFeed()
+  const {
+    ready,
+    authenticated,
+    issues,
+    staff: allowed,
+    error,
+    refresh,
+    hasMore,
+  } = useCivicFeed()
   const { pathname, search } = useLocation()
-  if (!ready) return <p className="p-10">Connecting…</p>
+  if (!ready)
+    return error ? (
+      <button className="p-8" onClick={() => refresh().catch(() => {})}>
+        Could not load your session. Retry
+      </button>
+    ) : (
+      <main
+        aria-label="Loading your feed"
+        aria-busy="true"
+        className="mx-auto max-w-3xl bg-card min-h-screen p-5 space-y-5"
+      >
+        <div className="h-8 w-32 rounded bg-muted" />
+        <div className="h-12 rounded-xl bg-muted" />
+        <div className="aspect-video rounded-xl bg-muted" />
+      </main>
+    )
   if (!authenticated)
     return <Navigate replace to="/login" state={{ from: pathname + search }} />
   if (staff && !allowed) return <Navigate replace to="/dashboard" />
   if (allowed && pathname === '/explore') {
     const code = new URLSearchParams(search).get('issue')
     const shared = issues.find((issue) => issue.ticketCode === code)
+    if (code && !shared && hasMore)
+      return <p className="p-5">Finding complaint…</p>
     if (shared)
       return <Navigate replace to={'/municipal/complaints/' + shared.id} />
   }
@@ -49,8 +75,8 @@ function Gate({ staff = false }: { staff?: boolean }) {
 }
 export function AppRouter() {
   return (
-    <CivicFeedProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <CivicFeedProvider>
         <Routes>
           {/* Public Routes */}
           <Route element={<PublicLayout />}>
@@ -62,6 +88,10 @@ export function AppRouter() {
           {/* Citizen Social-Feed Routes */}
           <Route element={<Gate />}>
             <Route element={<AppLayout feedMode />}>
+              <Route
+                path="/complaints/:id"
+                element={<CitizenComplaintPage />}
+              />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/explore" element={<ExplorePage />} />
               <Route path="/my-complaints" element={<MyComplaintsPage />} />
@@ -126,7 +156,7 @@ export function AppRouter() {
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-      </BrowserRouter>
-    </CivicFeedProvider>
+      </CivicFeedProvider>
+    </BrowserRouter>
   )
 }

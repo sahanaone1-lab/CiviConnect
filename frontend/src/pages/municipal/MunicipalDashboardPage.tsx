@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IssuePostCard } from '@/components/feed/IssuePostCard'
 import { RightPanelSections } from '@/components/layout/RightPanel'
 import { Button } from '@/components/ui/button'
@@ -13,21 +13,19 @@ import {
 import { StatCard } from '@/components/common/StatCard'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Card } from '@/components/ui/card'
-import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { api } from '@/utils/api'
+import { FeedEnd, useCivicFeed } from '@/hooks/useCivicFeed'
 import type { CivicIssue } from '@/types/issue'
-import {
-  completedAt,
-  done,
-  duration,
-  levels,
-  order,
-  tab,
-  detail,
-  Badges,
-} from './records'
+import { done, duration, levels, order, tab, detail, Badges } from './records'
 
 function Summary({ labels, values }: { labels: string[]; values: number[] }) {
-  const icons = [ClipboardList, AlertCircle, AlertTriangle]
+  const icons = [
+    ClipboardList,
+    AlertCircle,
+    AlertTriangle,
+    ClipboardList,
+    AlertCircle,
+  ]
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {labels.map((label, n) => (
@@ -122,6 +120,7 @@ function PostActions({ issue: i }: { issue: CivicIssue }) {
 export function MunicipalDashboardPage() {
   const {
     issues,
+    setFiltered,
     toggleAffected,
     toggleBookmark,
     toggleFollow,
@@ -129,11 +128,15 @@ export function MunicipalDashboardPage() {
     addComment,
   } = useCivicFeed()
   const [view, setView] = useState('All Complaints')
+  useEffect(() => {
+    setFiltered(view !== 'All Complaints')
+    return () => setFiltered(false)
+  }, [view, setFiltered])
   const feed = issues
     .filter(views[view])
     .sort(
       view === 'Recently Submitted'
-        ? (a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id)
+        ? (a, b) => b.createdAtMs - a.createdAtMs || b.id.localeCompare(a.id)
         : feedOrder,
     )
   return (
@@ -180,6 +183,7 @@ export function MunicipalDashboardPage() {
           />
         ))}
       </div>
+      <FeedEnd />
       <div className="border-t border-border bg-background p-4 lg:hidden">
         <RightPanelSections compact />
       </div>
@@ -187,27 +191,53 @@ export function MunicipalDashboardPage() {
   )
 }
 
+type Statistics = {
+  handled: number
+  solved: number
+  progress: number
+  pending: number
+  awaiting: number
+  confirmed: number
+  averageHours: number | null
+}
+let lastStats: { id: string; revision: number; values: Statistics } | undefined
 export function AuthorityProfile() {
-  const { issues, authority, me } = useCivicFeed()
+  const { authority, me, revision } = useCivicFeed()
   const a = authority!
-  const handled = issues.filter((i) =>
-    i.updates.some((u) => u.actorId === me.id && u.id !== 'start'),
+  const [stats, setStats] = useState<Statistics | undefined>(() =>
+    lastStats?.id === me.id && lastStats.revision === revision
+      ? lastStats.values
+      : undefined,
   )
-  const resolved = handled.filter(
-    (i) =>
-      done(i) &&
-      i.updates.filter((u) => u.status === 'awaiting').at(-1)?.actorId ===
-        me.id,
-  )
-  const avg =
-    resolved.reduce((total, i) => total + completedAt(i) - i.createdAtMs, 0) /
-    resolved.length
+  const [failed, fail] = useState(false)
+  const [retry, request] = useState(0)
+  useEffect(() => {
+    let live = true
+    if (lastStats?.id === me.id && lastStats.revision === revision) {
+      setStats(lastStats.values)
+      return
+    }
+    api<Statistics>('authority/stats')
+      .then((data) => {
+        if (live) {
+          lastStats = { id: me.id, revision, values: data }
+          setStats(data)
+          fail(false)
+        }
+      })
+      .catch(() => {
+        if (live) fail(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [me.id, revision, retry])
   return (
     <div className="space-y-5">
       <Card className="p-6 space-y-2">
         <UserAvatar name={me.name} src={me.avatar} className="size-20" />
         <h1 className="text-2xl font-bold">{me.name}</h1>
-        <p>
+        <p className="break-words">
           @{me.handle} · ID {me.id} ·{' '}
           {a.supervisor ? 'Municipal supervisor' : 'Department officer'}
         </p>
@@ -219,28 +249,42 @@ export function AuthorityProfile() {
         <p>{me.bio}</p>
         {me.demo && <p>Fictional demo account</p>}
       </Card>
-      <Summary
-        labels={[
-          'Complaints handled',
-          'Currently in progress',
-          'Work completed',
-        ]}
-        values={[
-          handled.length,
-          handled.filter((i) => i.status === 'in_progress').length,
-          resolved.length,
-        ]}
-      />
-      <Card className="p-5">
-        Average time from submission to completed work ·{' '}
-        <b>
-          {resolved.length ? duration(avg / 3600000) : 'No completed work yet'}
-        </b>
-        <p>
-          {resolved.filter((i) => i.status === 'resolved').length} confirmed by
-          citizens
-        </p>
-      </Card>
+      {failed && (
+        <Button onClick={() => request((n) => n + 1)}>
+          Could not refresh statistics. Retry
+        </Button>
+      )}
+      {stats ? (
+        <>
+          <Summary
+            labels={[
+              'Total complaints handled',
+              'Issues solved',
+              'In progress',
+              'Pending complaints',
+              'Awaiting citizen confirmation',
+            ]}
+            values={[
+              stats.handled,
+              stats.solved,
+              stats.progress,
+              stats.pending,
+              stats.awaiting,
+            ]}
+          />
+          <Card className="p-5">
+            Average time from submission to completed work ·{' '}
+            <b>
+              {stats.averageHours === null
+                ? 'No completed work yet'
+                : duration(stats.averageHours)}
+            </b>
+            <p>{stats.confirmed} confirmed by citizens</p>
+          </Card>
+        </>
+      ) : (
+        !failed && <p role="status">Loading statistics…</p>
+      )}
     </div>
   )
 }

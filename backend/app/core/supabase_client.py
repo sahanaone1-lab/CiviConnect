@@ -37,12 +37,7 @@ except ImportError:  # pragma: no cover - graceful handling until pip install co
 
 def _is_placeholder(value: str) -> bool:
     lower = value.strip().lower()
-    return (
-        not lower
-        or "your_supabase" in lower
-        or "your-project" in lower
-        or "replace-with" in lower
-    )
+    return not lower or "your_supabase" in lower or "your-project" in lower or "replace-with" in lower
 
 
 @dataclass(frozen=True)
@@ -110,6 +105,15 @@ def get_supabase_client() -> Client:
     return _anon_client
 
 
+def auth_client() -> Client:
+    """Sign-in and token rotation change SDK state, so never share this client."""
+    cfg = get_config()
+    _ensure_sdk()
+    return create_client(
+        cfg.url, cfg.anon_key, options=ClientOptions(auto_refresh_token=False, persist_session=False)
+    )
+
+
 def get_supabase_user_client(access_token: str) -> Client:
     """Return a per-request Supabase client scoped to the authenticated user's JWT (RLS enforced)."""
     cfg = get_config()
@@ -135,7 +139,9 @@ def get_supabase_admin_client() -> Client:
         )
     _ensure_sdk()
     if _admin_client is None:
-        _admin_client = create_client(cfg.url, cfg.service_role_key)
+        _admin_client = create_client(
+            cfg.url, cfg.service_role_key, options=ClientOptions(postgrest_client_timeout=10)
+        )
     return _admin_client
 
 

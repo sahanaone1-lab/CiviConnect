@@ -4,6 +4,8 @@ from time import monotonic
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from httpx import RequestError
+from postgrest.exceptions import APIError
 from .api import router
 from .api_supabase import router as supabase_router
 
@@ -47,23 +49,28 @@ async def protect(request: Request, call_next):
             while attempts and now - attempts[0] >= 60:
                 attempts.popleft()
             if len(attempts) >= 20:
-                return JSONResponse(
-                    {"detail": "Too many attempts. Try again in a minute."}, 429
-                )
+                return JSONResponse({"detail": "Too many attempts. Try again in a minute."}, 429)
             attempts.append(now)
     result = await call_next(request)
-    result.headers["Cache-Control"] = "no-store"
+    result.headers.setdefault("Cache-Control", "no-store")
     return result
+
+
+@app.exception_handler(RequestError)
+@app.exception_handler(APIError)
+async def unavailable(request, exc):
+    if getattr(exc, "code", None) in ("PGRST301", "PGRST303"):
+        return JSONResponse({"detail": "Your session has expired. Please sign in again."}, 401)
+    detail = "Community data is temporarily unavailable. Please retry."
+    if request.method == "POST":
+        detail = "Could not verify this change. Refresh before trying again."
+    return JSONResponse({"detail": detail}, 503)
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
     return JSONResponse(
-        {
-            "detail": "Check the length and format of "
-            + str(exc.errors()[0]["loc"][-1])
-            + "."
-        },
+        {"detail": "Check the length and format of " + str(exc.errors()[0]["loc"][-1]) + "."},
         422,
     )
 

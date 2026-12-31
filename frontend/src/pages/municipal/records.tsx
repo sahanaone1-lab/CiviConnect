@@ -1,3 +1,4 @@
+import { ComplaintPhoto } from '@/components/feed/ComplaintPhoto'
 import { Link } from 'react-router-dom'
 import { MapPin, Users, ArrowUpRight, Clock3 } from 'lucide-react'
 import { PriorityBadge } from '@/components/feed/PriorityBadge'
@@ -83,7 +84,8 @@ export function Ticket({ issue: i }: { issue: CivicIssue }) {
         {[i.imageUrl, done(i) && after].map(
           (src, n) =>
             src && (
-              <img
+              <ComplaintPhoto
+                variant="card"
                 key={n}
                 src={src}
                 alt={n ? 'After repair' : i.title}

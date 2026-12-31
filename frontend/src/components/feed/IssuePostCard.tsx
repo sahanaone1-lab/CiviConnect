@@ -28,6 +28,7 @@ import type { CivicIssue } from '@/types/issue'
 interface IssuePostCardProps {
   issue: CivicIssue
   /** Hide noisy category/department/priority/status pills on the clean homepage feed. */
+  navigateOnCard?: boolean
   showMetadata?: boolean
   authorityActions?: ReactNode
   onToggleAffected: (id: string) => void
@@ -40,6 +41,7 @@ interface IssuePostCardProps {
 
 export function IssuePostCard({
   issue,
+  navigateOnCard = false,
   showMetadata = true,
   authorityActions,
   onToggleAffected,
@@ -84,7 +86,25 @@ export function IssuePostCard({
   }
 
   return (
-    <article className="border-b border-border bg-card px-4 py-4 transition-colors hover:bg-muted/45 sm:px-5">
+    <article
+      onClick={
+        navigateOnCard
+          ? (e) => {
+              if (
+                !(e.target as Element).closest(
+                  'a,button,form,input,textarea,select,[role="button"]',
+                ) &&
+                !window.getSelection()?.toString()
+              )
+                onOpenDetails(issue)
+            }
+          : undefined
+      }
+      className={cn(
+        'border-b border-border bg-card px-4 py-4 transition-colors hover:bg-muted/45 sm:px-5',
+        navigateOnCard && 'cursor-pointer',
+      )}
+    >
       <div className="space-y-3">
         {/* A. Citizen Information */}
         <div className="flex items-start justify-between gap-2">

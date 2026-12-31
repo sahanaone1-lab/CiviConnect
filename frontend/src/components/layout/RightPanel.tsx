@@ -94,8 +94,8 @@ export function RightPanel() {
 
 function LocalitySummary() {
   const { issues, authority } = useCivicFeed()
-  const active = issues.filter((i) => !done(i))
-  const areas = new Map<string, CivicIssue[]>()
+  const active = authority?.workload ?? issues.filter((i) => !done(i))
+  const areas = new Map<string, typeof active>()
   for (const i of active) {
     const key = localityKey(i.locality)
     areas.set(key, [...(areas.get(key) ?? []), i])

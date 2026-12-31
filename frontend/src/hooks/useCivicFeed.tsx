@@ -17,7 +17,11 @@ import type {
   NewIssueDraft,
 } from '@/types/issue'
 import { api, readPhoto } from '@/utils/api'
+import { useLocation } from 'react-router-dom'
 interface State {
+  warnings?: string[]
+  hasMore: boolean
+  offset?: number
   me: CitizenAccount
   authority?: Authority
   staff: boolean
@@ -28,44 +32,236 @@ interface State {
   followingHandles: string[]
 }
 
+function appendPage(state: State, page: State): State {
+  const offset = state.offset ?? state.issues.length
+  const existing = new Set(state.issues.map((i) => i.id))
+  const accounts = new Map(page.accounts.map((a) => [a.id, a]))
+  return {
+    ...state,
+    issues: [
+      ...state.issues,
+      ...page.issues.filter((i) => !existing.has(i.id)),
+    ],
+    hasMore: page.hasMore,
+    offset: offset + page.issues.length,
+    accounts: state.accounts.map((a) => ({
+      ...a,
+      reports: (a.reports ?? 0) + (accounts.get(a.id)?.reports ?? 0),
+    })),
+    affectedByUsers: [...state.affectedByUsers, ...page.affectedByUsers],
+  }
+}
+
+// After the shared first page, fetch only rows needed by the current view.
+// Database ordering is identical, so already loaded matches form the prefix.
+function collection(path: string, search: string, state?: State | null) {
+  if (!state?.hasMore) return ''
+  if (path === '/municipal/complaints')
+    return new URLSearchParams(search).has('completed') ? 'completed' : 'active'
+  if (path === '/municipal/completed') return 'completed'
+  if (path === '/bookmarks') return 'saved'
+  if (path.startsWith('/profile') || path === '/my-complaints') return 'author'
+  if (path.startsWith('/users/')) {
+    const account = state.accounts.find(
+      (a) => a.handle === path.slice(7).replace(/^@/, ''),
+    )
+    if (account) return 'author&author=' + account.id
+  }
+  return ''
+}
+function prefixLength(feed: State, subset: string) {
+  const author = feed.accounts.find((a) => subset === 'author&author=' + a.id)
+  return feed.issues.filter((i) => {
+    if (subset === 'saved') return i.isBookmarked
+    if (subset === 'author') return i.isMine
+    if (author) return i.authorHandle === author.handle
+    return (
+      ['awaiting', 'resolved'].includes(i.status) === (subset === 'completed')
+    )
+  }).length
+}
+
 function useSession() {
-  const [state, set] = useState<State | null>()
+  const [feed, set] = useState<State | null>()
+  const { pathname, search } = useLocation()
+  const subset = collection(pathname, search, feed)
+  const [extra, setExtra] = useState<{
+    base: State
+    key: string
+    page: State
+  }>()
+  const state =
+    subset && extra && extra.base === feed && extra.key === subset
+      ? extra.page
+      : feed
   const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [selected, setSelected] = useState('')
   const channel = useRef<BroadcastChannel | null>(null)
   const sequence = useRef(0)
-  const refresh = useCallback(async () => {
+  const more = useRef<Promise<void> | null>(null)
+  const loaded = useRef(0)
+  const pending = useRef<Promise<void> | null>(null)
+  const lastRead = useRef(0)
+  const [revision, changed] = useState(0)
+  const [pageError, setPageError] = useState(false)
+  const signedOut = feed === null
+  const refresh = useCallback((force = true) => {
+    if (!force && pending.current) return pending.current
+    if (!force && Date.now() - lastRead.current < 10000)
+      return Promise.resolve()
     const version = ++sequence.current
-    const next = await api<State | null>('state')
-    if (version === sequence.current) set(next)
+    const request = api<State | null>('state')
+      .then(async (next) => {
+        // Keep the loaded scroll range intact while refreshing a longer feed.
+        if (!next) loaded.current = 0
+        while (
+          next?.hasMore &&
+          (next.offset ?? next.issues.length) < loaded.current &&
+          version === sequence.current
+        ) {
+          const page: State | null = await api<State | null>(
+            'state?offset=' + (next.offset ?? next.issues.length) + '&limit=60',
+          )
+          if (!page || page.me.id !== next.me.id) {
+            next = page
+            break
+          }
+          if (!page.issues.length && page.hasMore)
+            throw Error('Unable to load more complaints.')
+          next = appendPage(next, page)
+        }
+        if (version !== sequence.current) return
+        lastRead.current = Date.now()
+        setPageError(false)
+        changed((v) => v + 1)
+        setExtra(undefined)
+        set(next)
+        setError((msg) =>
+          msg.startsWith('Could not refresh ') || msg === 'Server unavailable.'
+            ? ''
+            : msg,
+        )
+        if (next?.warnings?.length)
+          setError(
+            'Could not refresh ' +
+              next.warnings.join(' and ') +
+              '. Retry to update.',
+          )
+      })
+      .finally(() => {
+        if (version === sequence.current) pending.current = null
+      })
+    more.current = null
+    pending.current = request
+    return request
   }, [])
   useEffect(() => {
-    const update = () =>
-      refresh().catch(() =>
-        setError('Could not load community data. Please retry.'),
+    const update = (force = false) =>
+      refresh(force).catch(() =>
+        setError('Could not refresh community data. Please retry.'),
       )
-    update()
+    const focus = () => update()
+    const invalidate = () => update(true)
+    if (!signedOut) focus()
     if (typeof BroadcastChannel !== 'undefined') {
       channel.current = new BroadcastChannel('civic-feed')
-      channel.current.onmessage = update
+      channel.current.onmessage = invalidate
     }
-    window.addEventListener('focus', update)
+    window.addEventListener('focus', focus)
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') update()
+      if (!signedOut && document.visibilityState === 'visible') focus()
     }, 30000)
     return () => {
       channel.current?.close()
       channel.current = null
       clearInterval(timer)
-      window.removeEventListener('focus', update)
+      window.removeEventListener('focus', focus)
     }
-  }, [refresh])
+  }, [refresh, signedOut])
+
+  useEffect(() => {
+    if (!subset || !feed || !state?.hasMore || pageError) return
+    let live = true
+    const offset = state === feed ? prefixLength(feed, subset) : state.offset!
+    api<State | null>(
+      'state?subset=' + subset + '&offset=' + offset + '&limit=60',
+    )
+      .then((page) => {
+        if (!live) return
+        if (!page || page.me.id !== feed.me.id) {
+          void refresh().catch(() => setPageError(true))
+          return
+        }
+        setExtra({
+          base: feed,
+          key: subset,
+          page: appendPage({ ...state, offset }, page),
+        })
+      })
+      .catch(() => {
+        if (live) setPageError(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [feed, state, subset, pageError, refresh])
+
+  const loadMore = useCallback(() => {
+    if (subset || !state?.hasMore || more.current || pending.current) return
+    const version = sequence.current
+    const offset = state.offset ?? state.issues.length
+    more.current = api<State | null>('state?offset=' + offset + '&limit=60')
+      .then((page) => {
+        if (version !== sequence.current) return
+        if (!page || page.me.id !== state.me.id) {
+          void refresh().catch(() => setPageError(true))
+          return
+        }
+        const next = appendPage(state, page)
+        loaded.current = next.issues.length
+        set(next)
+      })
+      .catch(() => setPageError(true))
+      .finally(() => {
+        more.current = null
+      })
+  }, [state, subset, refresh])
+  const [filtered, setFiltered] = useState(false)
+  useEffect(() => {
+    if (subset || !state?.hasMore || pageError) return
+    // Aggregate screens need every matching record. Home requests further pages on proximity.
+    if (
+      (pathname === '/dashboard' ||
+        pathname === '/municipal/dashboard' ||
+        pathname === '/municipal/explore') &&
+      !filtered
+    )
+      return
+    if (
+      [
+        '/',
+        '/login',
+        '/register',
+        '/notifications',
+        '/municipal/notifications',
+      ].includes(pathname) ||
+      pathname === '/municipal/profile' ||
+      pathname === '/settings' ||
+      pathname === '/municipal/settings' ||
+      pathname === '/report' ||
+      /^(\/municipal)?\/complaints\//.test(pathname)
+    )
+      return
+    loadMore()
+  }, [state, subset, pathname, search, filtered, pageError, loadMore])
   async function mutate(path: string, body: unknown = {}) {
     try {
       await api(path, body)
       channel.current?.postMessage('refresh')
-      await refresh()
+      await refresh().catch(() =>
+        setError('Saved. Retry to refresh the latest data.'),
+      )
       return true
     } catch (e) {
       setError((e as Error).message)
@@ -78,6 +274,12 @@ function useSession() {
   const notifications = state?.notifications ?? []
   return {
     ready: state !== undefined,
+    hasMore: state?.hasMore,
+    loadMore,
+    pageError,
+    retryPage: () => setPageError(false),
+    revision,
+    setFiltered,
     authenticated: !!state,
     me: state?.me!,
     authority: state?.authority,
@@ -129,7 +331,7 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
   const value = useSession()
   return (
     <Context.Provider value={value}>
-      {value.error && (
+      {value.error && value.ready && (
         <div
           role="alert"
           className="fixed bottom-20 inset-x-4 z-[100] mx-auto w-fit rounded-xl bg-secondary text-white p-4"
@@ -147,6 +349,14 @@ export function CivicFeedProvider({ children }: { children: ReactNode }) {
           <button onClick={() => value.setError('')}>Dismiss</button>
         </div>
       )}
+      {value.hasMore && value.pageError && (
+        <button
+          className="fixed z-50 bottom-8 left-4 bg-card p-3"
+          onClick={value.retryPage}
+        >
+          Some records are unavailable. Retry
+        </button>
+      )}
       {children}
     </Context.Provider>
   )
@@ -155,4 +365,72 @@ export function useCivicFeed() {
   const ctx = useContext(Context)
   if (!ctx) throw Error('Missing feed provider')
   return ctx
+}
+
+export function useComplaint(id: string | undefined) {
+  const { issues, hasMore, revision } = useCivicFeed()
+  const known = issues.find((i) => i.id === id)
+  const [extra, setExtra] = useState<{
+    id: string
+    issue?: CivicIssue
+    error?: boolean
+  }>()
+  const [retry, request] = useState(0)
+  useEffect(() => {
+    if (known || !id || !hasMore) return
+    let live = true
+    api<State | null>('state?focus=' + encodeURIComponent(id))
+      .then((data) => {
+        if (live) setExtra({ id, issue: data?.issues[0] })
+      })
+      .catch(() => {
+        if (live) setExtra({ id, error: true })
+      })
+    return () => {
+      live = false
+    }
+  }, [known, id, hasMore, revision, retry])
+  const result = hasMore && extra?.id === id ? extra : undefined
+  const issue = known ?? result?.issue
+  const notice =
+    !issue && hasMore ? (
+      result?.error ? (
+        <button
+          onClick={() => {
+            setExtra(undefined)
+            request((v) => v + 1)
+          }}
+        >
+          Could not load complaint. Retry
+        </button>
+      ) : !result ? (
+        <p className="p-5">Loading complaint…</p>
+      ) : null
+    ) : null
+  return { issue, notice }
+}
+
+export function FeedEnd() {
+  const { loadMore, hasMore, pageError, retryPage } = useCivicFeed()
+  const end = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!end.current || !hasMore || pageError) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) loadMore()
+      },
+      { rootMargin: '600px' },
+    )
+    observer.observe(end.current)
+    return () => observer.disconnect()
+  }, [hasMore, pageError, loadMore])
+  return hasMore ? (
+    <button
+      className="w-full py-4 text-sm text-primary"
+      ref={end}
+      onClick={pageError ? retryPage : loadMore}
+    >
+      {pageError ? 'Could not load more. Retry' : 'Load more complaints'}
+    </button>
+  ) : null
 }

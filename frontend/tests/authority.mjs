@@ -88,7 +88,7 @@ try {
   const m = await open(h, nav(h, 'Complaint Management'))
   await m.reload()
   await visible(m, 'Complaint Management')
-  assert.equal(await m.locator('main h2').count(), 3)
+  await m.getByLabel('Sort complaints').waitFor()
   const state = async (p) => (await p.request.get(base + '/api/state')).json()
   const data = await state(h)
   const i = data.issues.find((i) => i.ticketCode === code)
@@ -138,28 +138,35 @@ try {
   await filter.selectOption('Recently Submitted')
   assert((await posts.first().innerText()).includes(code))
   await filter.selectOption('All Complaints')
-  const headings = m.locator('main h2')
-  const verifyColumns = async () => {
-    const columns = await headings.evaluateAll((els) =>
-      els.map((el) => [
-        el.textContent.split(' ')[0],
-        el.getBoundingClientRect().left,
-      ]),
-    )
-    assert.deepEqual(
-      columns.map((c) => c[0]),
-      bands,
-    )
-    assert(columns[0][1] < columns[1][1] && columns[1][1] < columns[2][1])
+  const verifyGrid = async (expected = 3) => {
+    const cards = m.locator('main a')
+    await cards.first().waitFor()
+    const [firstRow, overflow] = await cards.evaluateAll((els) => [
+      els.filter((el) => el.offsetTop === els[0].offsetTop).length,
+      getComputedStyle(els[0].parentElement).overflowY,
+    ])
+    assert.equal(firstRow, Math.min(await cards.count(), expected))
+    assert.equal(overflow, 'visible')
   }
-  await verifyColumns()
+  await verifyGrid()
+  for (const priority of [...bands, '']) {
+    await m.getByLabel('Priority', { exact: true }).selectOption(priority)
+    assert.equal(
+      await m.locator('main a').count(),
+      data.issues.filter(
+        (j) =>
+          !['awaiting', 'resolved'].includes(j.status) &&
+          (!priority || j.rank.band === priority),
+      ).length,
+    )
+  }
   const filtered = m.getByRole('searchbox')
   await filtered.fill(i.ticketCode)
   assert.equal(await m.locator('main a').count(), 1)
   await m.getByLabel('Priority', { exact: true }).selectOption('low')
   assert.equal(await m.locator('main a').count(), 0)
   await btn(m, 'Clear').click()
-  const links = m.locator('main section section').first().locator('a')
+  const links = m.locator('main a').filter({ hasText: 'Critical' })
   const critical = data.issues
     .filter(
       (j) =>
@@ -243,7 +250,7 @@ try {
     1,
   )
   console.log('access checks OK')
-  assert.equal(await status(), 'forwarded')
+  assert.equal(await status(), 'reported')
   assert.equal(
     (
       await h.request.post(base + '/api/reports/' + i.id, {
@@ -325,7 +332,7 @@ try {
   await citizen
     .getByRole('button')
     .filter({ hasText: i.ticketCode })
-    .filter({ hasText: 'Please review' })
+    .filter({ hasText: 'Awaiting Citizen Confirmation' })
     .first()
     .click()
   await btn(citizen, 'Confirm resolved').click()
@@ -378,12 +385,11 @@ try {
   await btn(d, 'Change priority').click()
   await visible(d, 'Low')
   await m
-    .locator('main section section')
-    .nth(2)
-    .locator('a')
+    .locator('main a')
+    .filter({ hasText: 'Low' })
     .filter({ hasText: code })
     .waitFor()
-  await verifyColumns()
+  await verifyGrid()
   assert.equal(await links.filter({ hasText: code }).count(), 0)
   await d.getByText('Supervisor controls').click()
   await d.getByLabel('Reason for change').fill('Pipe inspection needed')
@@ -416,7 +422,7 @@ try {
   await h.getByRole('searchbox').fill(i.authorName)
   await visible(h, i.title)
   await nav(h, 'Profile').click()
-  await visible(h, 'Complaints handled')
+  await visible(h, 'Total complaints handled')
   await nav(h, 'Settings').click()
   await btn(h, 'Save changes').click()
   await visible(h, 'Profile saved.')
@@ -427,6 +433,7 @@ try {
   )
   for (const p of [h, m, d, completed]) {
     await p.setViewportSize({ width: 820, height: 1024 })
+    if (p === m) await verifyGrid(2)
     assert(
       await p.evaluate(
         () =>
@@ -437,6 +444,7 @@ try {
     await p.setViewportSize({ width: 360, height: 800 })
     await p.reload()
     await p.locator('main h1').waitFor()
+    if (p === m) await verifyGrid(1)
     assert(
       await p.evaluate(
         () =>

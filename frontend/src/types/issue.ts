@@ -61,12 +61,13 @@ export interface IssueComment {
 }
 
 export interface Authority {
+  workload?: Pick<CivicIssue, 'department' | 'category' | 'locality'>[]
   department: string
   jurisdiction: string
   supervisor: number
   contact: string
   departments: string[]
-  directory: { id: number; name: string; department: string }[]
+  directory: { id: string; name: string; department: string }[]
 }
 export interface ResolutionUpdate {
   actor?: string
@@ -97,7 +98,7 @@ export interface CivicIssue {
     target: number
     hours: number
   }
-  officer?: number
+  officer?: string
   originalPriority?: IssuePriority
   demo?: DemoCase
   avatar?: string

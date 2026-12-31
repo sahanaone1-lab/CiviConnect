@@ -1,7 +1,7 @@
 import { IssuePostCard } from '@/components/feed/IssuePostCard'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { RightPanelSections } from '@/components/layout/RightPanel'
-import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { FeedEnd, useCivicFeed } from '@/hooks/useCivicFeed'
 
 export function DashboardPage() {
   const {
@@ -11,9 +11,9 @@ export function DashboardPage() {
     toggleFollow,
     incrementShare,
     addComment,
-    openIssueDetails,
   } = useCivicFeed()
 
+  const navigate = useNavigate()
   return (
     <div className="flex flex-col">
       {/* Clean Desktop Header – Civic Connect Branding Only (Mobile shows it in top bar) */}
@@ -43,12 +43,18 @@ export function DashboardPage() {
               onToggleFollow={toggleFollow}
               onShare={incrementShare}
               onAddComment={addComment}
-              onOpenDetails={openIssueDetails}
+              navigateOnCard
+              onOpenDetails={(item) =>
+                navigate('/complaints/' + item.id, {
+                  state: { fromHome: true },
+                })
+              }
             />
           ))}
         </div>
       )}
 
+      <FeedEnd />
       {/* Mobile & Tablet Inline Civic Digest */}
       <div className="border-t border-border bg-background p-4 lg:hidden">
         <RightPanelSections compact />

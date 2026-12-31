@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { cn } from '@/utils/cn'
 
 interface UserAvatarProps {
@@ -30,9 +31,13 @@ export function UserAvatar({
 }: UserAvatarProps) {
   const displayInitials = initials ?? getInitials(name)
 
-  if (src)
+  const [failed, setFailed] = useState<string>()
+  if (src && failed !== src)
     return (
       <img
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(src)}
         src={src}
         alt={name}
         className={cn(

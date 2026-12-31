@@ -21,16 +21,18 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from supabase_auth.errors import AuthRetryableError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import workflow as wf
+from . import workflow as wf, performance as perf
 from .core.supabase_client import (
     SupabaseNotConfiguredError,
     get_config,
     get_supabase_admin_client,
     get_supabase_client,
+    auth_client,
     get_supabase_user_client,
 )
 from .services import supabase_service as sb
@@ -199,9 +201,7 @@ def _photo_bytes(value: str) -> bytes:
             ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=88)
             return out.getvalue()
     except (ValueError, IndexError, OSError, Image.DecompressionBombError, SyntaxError):
-        raise HTTPException(
-            400, "Choose a valid JPG, PNG or WebP up to 5 MB and 20 megapixels."
-        )
+        raise HTTPException(400, "Choose a valid JPG, PNG or WebP up to 5 MB and 20 megapixels.")
 
 
 def _resolve_session(request: Request, response: Response | None = None) -> dict[str, Any]:
@@ -222,18 +222,22 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
             user_res = anon.auth.get_user(access_token)
             if user_res and user_res.user:
                 user_id = user_res.user.id
+        except AuthRetryableError as exc:
+            raise HTTPException(503, "Sign-in service unavailable.") from exc
         except Exception:  # noqa: BLE001 - attempt refresh token below
             user_id = None
 
     if not user_id and refresh_token:
         try:
-            refreshed = anon.auth.refresh_session(refresh_token)
+            refreshed = auth_client().auth.refresh_session(refresh_token)
             if refreshed and refreshed.session and refreshed.user:
                 access_token = refreshed.session.access_token
                 refresh_token = refreshed.session.refresh_token
                 user_id = refreshed.user.id
                 if response is not None:
                     _set_auth_cookies(response, access_token, refresh_token, remember=False)
+        except AuthRetryableError as exc:
+            raise HTTPException(503, "Sign-in service unavailable.") from exc
         except Exception:  # noqa: BLE001
             user_id = None
 
@@ -243,7 +247,7 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
     user_client = get_supabase_user_client(access_token)
     profile_res = (
         user_client.table("users")
-        .select("*")
+        .select("id,role,department_id,ward_id,full_name,locality,is_active,deleted_at,is_supervisor")
         .eq("id", user_id)
         .maybe_single()
         .execute()
@@ -252,7 +256,7 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
     if not profile or not profile.get("is_active", True) or profile.get("deleted_at"):
         raise HTTPException(401, "Account profile not found or inactive.")
 
-    return {
+    verified = {
         "id": user_id,
         "access_token": access_token,
         "refresh_token": refresh_token,
@@ -263,14 +267,29 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
         "supervisor": bool(profile.get("is_supervisor")) or profile["role"] == "admin",
     }
 
+    perf.sessions.put(
+        token(access_token), {k: verified[k] for k in ("id", "staff", "admin", "supervisor", "profile")}
+    )
+    return verified
+
 
 def current(request: Request, response: Response) -> dict[str, Any]:
     return _resolve_session(request, response)
 
 
-def _rank(priority: str, category: str, title: str, description: str, locality: str, created_ms: int, affected_count: int) -> dict[str, Any]:
-    level = priority if priority in ("critical", "high", "low") else (
-        "low" if category in ("Footpaths & Parks", "Other") else "high"
+def _rank(
+    priority: str,
+    category: str,
+    title: str,
+    description: str,
+    locality: str,
+    created_ms: int,
+    affected_count: int,
+) -> dict[str, Any]:
+    level = (
+        priority
+        if priority in ("critical", "high", "low")
+        else ("low" if category in ("Footpaths & Parks", "Other") else "high")
     )
     age = max(0, int(time.time() - created_ms / 1000) // 3600)
     words = f"{title} {description} {locality}".lower()
@@ -315,7 +334,9 @@ def _authority_can_access(user: dict[str, Any], complaint: dict[str, Any]) -> bo
     )
 
 
-def _upload_storage(bucket: str, storage_path: str, payload: bytes, content_type: str = "image/jpeg") -> str:
+def _upload_storage(
+    bucket: str, storage_path: str, payload: bytes, content_type: str = "image/jpeg"
+) -> str:
     admin = get_supabase_admin_client()
     admin.storage.from_(bucket).upload(
         storage_path,
@@ -403,6 +424,7 @@ def register(body: Registration):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(409, f"Could not register account: {exc}") from exc
 
+    perf.profiles.clear()
     return {"recovery": recovery}
 
 
@@ -420,13 +442,7 @@ def reset(body: Reset):
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(503, str(exc)) from exc
 
-    user_row = (
-        admin.table("users")
-        .select("id")
-        .eq("username", handle)
-        .maybe_single()
-        .execute()
-    )
+    user_row = admin.table("users").select("id").eq("username", handle).maybe_single().execute()
     if not user_row or not user_row.data:
         raise HTTPException(400, "Invalid username or recovery code.")
 
@@ -455,7 +471,6 @@ def login(body: Credentials, response: Response):
     identifier = body.username.strip().lower()
     try:
         admin = get_supabase_admin_client()
-        anon = get_supabase_client()
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -490,15 +505,22 @@ def login(body: Credentials, response: Response):
         )
         user_row = res.data if res else None
 
-    if not user_row or not user_row.get("email") or not user_row.get("is_active", True) or user_row.get("deleted_at"):
+    if (
+        not user_row
+        or not user_row.get("email")
+        or not user_row.get("is_active", True)
+        or user_row.get("deleted_at")
+    ):
         raise HTTPException(401, "Incorrect username, test ID or password.")
 
     try:
-        session_res = anon.auth.sign_in_with_password(
+        session_res = auth_client().auth.sign_in_with_password(
             {"email": user_row["email"], "password": body.password}
         )
         if not session_res or not session_res.session:
             raise ValueError("No session returned.")
+    except AuthRetryableError as exc:
+        raise HTTPException(503, "Sign-in service unavailable. Please retry.") from exc
     except Exception:  # noqa: BLE001
         raise HTTPException(401, "Incorrect username, test ID or password.")
 
@@ -522,71 +544,88 @@ def logout(request: Request, response: Response):
             get_supabase_user_client(access_token).auth.sign_out()
         except Exception:  # noqa: BLE001
             pass
+    perf.sessions.clear()
     _clear_auth_cookies(response)
     return {"ok": True}
+
+
+def _media_scope(user):
+    p = user["profile"]
+    return (user["id"], user["staff"], user["supervisor"], p.get("department_id"), p.get("ward_id"))
+
+
+def _read_user(request: Request, response: Response):
+    key = token(request.cookies.get(ACCESS_COOKIE, ""))
+    return perf.sessions.get(key) or current(request, response)
 
 
 @router.get("/image/{kind}/{item}")
 def image(
     kind: Literal["avatar", "photo", "completion"],
     item: str,
-    user=Depends(current),
+    response: Response,
+    width: int = 0,
+    user=Depends(_read_user),
 ):
+    if width not in (0, 128, 480, 960):
+        raise HTTPException(400, "Unsupported image width.")
     cfg = get_config()
-    admin = get_supabase_admin_client()
-
-    if kind == "avatar":
-        res = admin.table("users").select("profile_image").eq("id", item).maybe_single().execute()
-        path = res.data.get("profile_image") if res and res.data else None
-        if not path:
-            raise HTTPException(404, "Avatar not found.")
-        bucket = cfg.complaint_bucket
-    elif kind == "photo":
-        res = (
-            admin.table("complaint_images")
-            .select("storage_path,complaint_id")
-            .eq("id", item)
-            .maybe_single()
-            .execute()
-        )
-        if not res or not res.data:
-            raise HTTPException(404, "Photo not found.")
-        path = res.data["storage_path"]
-        bucket = cfg.complaint_bucket
-    else:
-        # completion photo item is complaint_images.id OR complaint_updates.id
-        res = (
-            admin.table("complaint_images")
-            .select("storage_path")
-            .eq("id", item)
-            .maybe_single()
-            .execute()
-        )
-        if res and res.data:
-            path = res.data["storage_path"]
-        else:
-            upd = (
-                admin.table("complaint_updates")
-                .select("image_path")
+    key = (_media_scope(user), kind, item)
+    path = perf.paths.get(key)
+    if not path:
+        admin = get_supabase_admin_client()
+        if kind == "avatar":
+            res = (
+                admin.table("public_profiles")
+                .select("profile_image")
                 .eq("id", item)
                 .maybe_single()
                 .execute()
             )
-            path = upd.data.get("image_path") if upd and upd.data else None
+            path = res.data["profile_image"] if res and res.data else None
+        else:
+            # A cache miss (deep link, restart or expiry) must recheck visibility.
+            for table, column in [
+                ("complaint_images", "storage_path"),
+                ("complaint_updates", "image_path"),
+                ("complaints", "image_url" if kind == "photo" else "resolution_image_url"),
+            ]:
+                if kind == "photo" and table == "complaint_updates":
+                    continue
+                if table == "complaints":
+                    q = perf.scoped(admin.table(table).select(column), user)
+                else:
+                    q = admin.table(table).select(
+                        column + ",complaints!inner(user_id,is_public,department_id,ward_id,deleted_at)"
+                    )
+                    if table == "complaint_images":
+                        q = q.eq("image_kind", "evidence" if kind == "photo" else "resolution")
+                res = q.eq("id", item).maybe_single().execute()
+                if not res or not res.data:
+                    continue
+                c = res.data.get("complaints")
+                if c and (c["deleted_at"] or not _visible(user, c)):
+                    raise HTTPException(404)
+                path = res.data[column]
+                break
         if not path:
-            raise HTTPException(404, "Resolution photo not found.")
-        bucket = cfg.resolution_bucket
-
-    try:
-        blob = admin.storage.from_(bucket).download(path)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(404, f"Image unavailable: {exc}") from exc
-
-    return Response(
-        blob,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "private, max-age=300"},
+            raise HTTPException(404, "Photo not found.")
+        perf.paths.put(key, path)
+    bucket = cfg.resolution_bucket if kind == "completion" else cfg.complaint_bucket
+    blob = perf.media(bucket, path, width)
+    mime = (
+        "image/webp"
+        if width or blob[8:12] == b"WEBP"
+        else ("image/png" if blob.startswith(b"\x89PNG") else "image/jpeg")
     )
+    response.headers["Cache-Control"] = "private, max-age=300"
+    response.headers["Vary"] = "Cookie"
+    response.headers["Content-Type"] = mime
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.status_code = 200
+    response.body = blob
+    response.headers["Content-Length"] = str(len(blob))
+    return response
 
 
 class Profile(BaseModel):
@@ -613,6 +652,8 @@ def profile(body: Profile, user=Depends(current)):
 
     sb_user = get_supabase_user_client(user["access_token"])
     sb_user.table("users").update(updates).eq("id", user["id"]).execute()
+    perf.paths.clear()
+    perf.profiles.clear()
     return {"ok": True}
 
 
@@ -663,7 +704,9 @@ def report(body: Report, user=Depends(current)):
             .execute()
         )
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, f"Could not submit complaint: {exc}") from exc
+        raise HTTPException(
+            502, "Could not save your complaint. Check your reports before retrying."
+        ) from exc
 
     complaint = inserted.data[0]
     cid = complaint["id"]
@@ -685,13 +728,14 @@ def report(body: Report, user=Depends(current)):
     # Server-side rule-based triage & department assignment (privileged backend op)
     admin = get_supabase_admin_client()
     detection, score, dept_name, raw_sev, reason = wf.prediction(body.category, body.title)
-    severity = raw_sev if raw_sev in ("critical", "high", "low") else (
-        "low" if body.category in ("Footpaths & Parks", "Other") else "high"
+    severity = (
+        raw_sev
+        if raw_sev in ("critical", "high", "low")
+        else ("low" if body.category in ("Footpaths & Parks", "Other") else "high")
     )
     lower = body.title.lower()
-    if (
-        ("pothole" in lower and any(w in lower for w in ("deep", "danger", "large")))
-        or any(w in lower for w in ("severe waterlogging", "major overflow", "burst main"))
+    if ("pothole" in lower and any(w in lower for w in ("deep", "danger", "large"))) or any(
+        w in lower for w in ("severe waterlogging", "major overflow", "burst main")
     ):
         severity = "critical"
         reason = "Reported severe damage presents an immediate public safety risk."
@@ -751,13 +795,7 @@ def report(body: Report, user=Depends(current)):
 @router.post("/follow/{handle}")
 def follow(handle: str, user=Depends(current)):
     admin = get_supabase_admin_client()
-    target = (
-        admin.table("users")
-        .select("id")
-        .eq("username", handle)
-        .maybe_single()
-        .execute()
-    )
+    target = admin.table("users").select("id").eq("username", handle).maybe_single().execute()
     if not target or not target.data or target.data["id"] == user["id"]:
         raise HTTPException(404, "User not found.")
 
@@ -772,9 +810,14 @@ def follow(handle: str, user=Depends(current)):
         .execute()
     )
     if existing and existing.data:
-        sb_user.table("user_follows").delete().eq("follower_id", user["id"]).eq("following_id", target_id).execute()
+        sb_user.table("user_follows").delete().eq("follower_id", user["id"]).eq(
+            "following_id", target_id
+        ).execute()
     else:
-        sb_user.table("user_follows").insert({"follower_id": user["id"], "following_id": target_id}).execute()
+        sb_user.table("user_follows").insert(
+            {"follower_id": user["id"], "following_id": target_id}
+        ).execute()
+    perf.profiles.clear()
     return {"ok": True}
 
 
@@ -788,7 +831,9 @@ def read(user=Depends(current)):
 @router.post("/read/{event}")
 def read_one(event: str, user=Depends(current)):
     sb_user = get_supabase_user_client(user["access_token"])
-    sb_user.table("notifications").update({"is_read": True}).eq("id", event).eq("user_id", user["id"]).execute()
+    sb_user.table("notifications").update({"is_read": True}).eq("id", event).eq(
+        "user_id", user["id"]
+    ).execute()
     return {"ok": True}
 
 
@@ -826,12 +871,21 @@ def action(rid: str, body: Action, user=Depends(current)):
 
     admin = get_supabase_admin_client()
     cfg = get_config()
-    comp_res = admin.table("complaints").select("*").eq("id", rid).is_("deleted_at", "null").maybe_single().execute()
+    comp_res = (
+        admin.table("complaints")
+        .select(
+            "user_id,department_id,ward_id,assigned_officer_id,is_public,share_count,complaint_number,title,status,priority"
+        )
+        .eq("id", rid)
+        .is_("deleted_at", "null")
+        .maybe_single()
+        .execute()
+    )
     complaint = comp_res.data if comp_res else None
     if not complaint:
         raise HTTPException(404, "Complaint not found.")
 
-    if user["staff"] and not _authority_can_access(user, complaint):
+    if not _visible(user, complaint):
         raise HTTPException(403, "This complaint is outside your department.")
 
     if kind == "affected" and user["staff"]:
@@ -841,7 +895,9 @@ def action(rid: str, body: Action, user=Depends(current)):
     sb_user = get_supabase_user_client(user["access_token"])
 
     if kind == "share":
-        admin.table("complaints").update({"share_count": int(complaint.get("share_count", 0)) + 1}).eq("id", rid).execute()
+        admin.table("complaints").update({"share_count": int(complaint.get("share_count", 0)) + 1}).eq(
+            "id", rid
+        ).execute()
         return {"ok": True}
 
     if kind == "comment":
@@ -873,7 +929,9 @@ def action(rid: str, body: Action, user=Depends(current)):
             .execute()
         )
         if existing and existing.data:
-            sb_user.table("complaint_reactions").delete().eq("user_id", uid).eq("complaint_id", rid).eq("kind", kind).execute()
+            sb_user.table("complaint_reactions").delete().eq("user_id", uid).eq("complaint_id", rid).eq(
+                "kind", kind
+            ).execute()
         else:
             sb_user.table("complaint_reactions").insert(
                 {"user_id": uid, "complaint_id": rid, "kind": kind}
@@ -897,9 +955,17 @@ def action(rid: str, body: Action, user=Depends(current)):
         if kind == "confirm" and current_status == "Awaiting Citizen Confirmation":
             stage, db_status = "resolved", "Confirmed Resolved"
             text = text or "Citizen confirmed resolution."
-        elif kind == "reopen" and current_status in ("Awaiting Citizen Confirmation", "Confirmed Resolved") and text:
+        elif (
+            kind == "reopen"
+            and current_status in ("Awaiting Citizen Confirmation", "Confirmed Resolved")
+            and text
+        ):
             stage, db_status = "reopened", "Reopened"
-        elif kind == "feedback" and current_status in ("Awaiting Citizen Confirmation", "Confirmed Resolved", "Reopened") and text:
+        elif (
+            kind == "feedback"
+            and current_status in ("Awaiting Citizen Confirmation", "Confirmed Resolved", "Reopened")
+            and text
+        ):
             stage, db_status = "feedback", None
         else:
             raise HTTPException(409, "Check the current status and provide a reason or feedback.")
@@ -909,6 +975,32 @@ def action(rid: str, body: Action, user=Depends(current)):
         admin.table("complaint_updates").insert(
             {"complaint_id": rid, "actor_id": uid, "event_type": stage, "detail": text}
         ).execute()
+        if stage == "reopened":
+            staff = (
+                admin.table("users")
+                .select("id,department_id,ward_id,is_supervisor,role")
+                .in_("role", ["authority", "admin"])
+                .eq("is_active", True)
+                .is_("deleted_at", "null")
+                .execute()
+                .data
+            )
+            alerts = [
+                dict(
+                    user_id=p["id"],
+                    complaint_id=rid,
+                    type="status",
+                    title=complaint["complaint_number"] + " · Reopened",
+                    description=text,
+                )
+                for p in staff
+                if _authority_can_access(
+                    dict(profile=p, staff=True, admin=p["role"] == "admin", supervisor=p["is_supervisor"]),
+                    complaint,
+                )
+            ]
+            if alerts:
+                admin.table("notifications").insert(alerts).execute()
         return {"ok": True}
 
     # Authority actions
@@ -945,11 +1037,37 @@ def action(rid: str, body: Action, user=Depends(current)):
         dept_code = DEPT_TO_CODE.get(body.department)
         if not dept_code:
             raise HTTPException(400, "Unknown department.")
-        dept_row = admin.table("departments").select("id").eq("department_code", dept_code).maybe_single().execute()
+        dept_row = (
+            admin.table("departments")
+            .select("id")
+            .eq("department_code", dept_code)
+            .maybe_single()
+            .execute()
+        )
         patch: dict[str, Any] = {"department_id": dept_row.data["id"]}
+        patch["assigned_officer_id"] = str(body.officer) if body.officer else None
         if body.officer:
-            patch["assigned_officer_id"] = str(body.officer)
+            officer = (
+                admin.table("users")
+                .select("role,department_id,is_supervisor")
+                .eq("id", str(body.officer))
+                .eq("is_active", True)
+                .is_("deleted_at", "null")
+                .maybe_single()
+                .execute()
+            )
+            if (
+                not officer
+                or officer.data["role"] == "citizen"
+                or not (
+                    officer.data["role"] == "admin"
+                    or officer.data["is_supervisor"]
+                    or officer.data["department_id"] == patch["department_id"]
+                )
+            ):
+                raise HTTPException(400, "Choose an officer from this department.")
         admin.table("complaints").update(patch).eq("id", rid).execute()
+        perf.paths.clear()
         admin.table("complaint_updates").insert(
             {
                 "complaint_id": rid,
@@ -961,6 +1079,14 @@ def action(rid: str, body: Action, user=Depends(current)):
         return {"ok": True}
 
     if kind == "status":
+        valid = {
+            "Submitted": "verified",
+            "Reopened": "verified",
+            "Viewed": "in_progress",
+            "In Progress": "awaiting",
+        }
+        if valid.get(complaint["status"]) != body.status:
+            raise HTTPException(409, "Refresh to check the current work stage.")
         db_next = UI_TO_DB_STATUS.get(body.status)
         if not db_next:
             raise HTTPException(400, "Invalid status.")
@@ -1011,31 +1137,169 @@ def action(rid: str, body: Action, user=Depends(current)):
                     "detail": text or f"Status updated to {db_next}",
                 }
             ).execute()
+        admin.table("notifications").insert(
+            {
+                "type": "status",
+                "user_id": complaint["user_id"],
+                "complaint_id": rid,
+                "title": f"{complaint['complaint_number']} · {complaint['title']}",
+                "description": db_next + " · " + (text or "Work status updated"),
+            }
+        ).execute()
         return {"ok": True}
 
     raise HTTPException(400, "Unsupported action.")
 
 
-@router.get("/state")
-def state(request: Request, response: Response):
-    try:
-        user = _resolve_session(request, response)
-    except HTTPException:
-        return None
+def _visible(user, c):
+    if user["staff"]:
+        return _authority_can_access(user, c)
+    return c.get("is_public") or c["user_id"] == user["id"]
 
+
+@router.get("/authority/stats")
+def stats(user=Depends(_read_user)):
+    if not user["staff"]:
+        raise HTTPException(403, "Authority access required.")
+
+    def query():
+        uid = user["id"]
+        q = (
+            get_supabase_admin_client()
+            .table("complaints")
+            .select(
+                "id,assigned_officer_id,status,submitted_at,touch:complaint_updates(),complaint_updates(actor_id,event_type,created_at)"
+            )
+        )
+        return (
+            perf.scoped(q, user)
+            .eq("touch.actor_id", uid)
+            .or_(f"assigned_officer_id.eq.{uid},touch.not.is.null")
+            .order("id")
+        )
+
+    return perf.statistics(perf.rows(query), user["id"])
+
+
+@router.get("/state")
+def state(
+    request: Request,
+    response: Response,
+    offset: int = 0,
+    limit: int = 24,
+    focus: str = "",
+    subset: Literal["active", "completed", "saved", "author", ""] = "",
+    author: uuid.UUID | None = None,
+):
+    started = time.monotonic()
+    try:
+        user = (
+            _read_user(request, response)
+            if offset or focus or subset
+            else _resolve_session(request, response)
+        )
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            return None
+        raise
+    authenticated = time.monotonic()
     uid = user["id"]
     admin = get_supabase_admin_client()
+    limit = min(60, max(1, limit))
+    offset = max(0, offset)
+    # One scoped embedding replaces independent scans of all four child tables.
+    fields = """id,complaint_number,user_id,department_id,ward_id,assigned_officer_id,title,description,category,priority,status,affected_count,ai_classification,locality_text,resolution_notes,share_count,is_public,is_demo,submitted_at,image_url,resolution_image_url,
+    complaint_images(id,storage_path,image_kind,alt_text,created_at),
+    complaint_updates(id,event_type,actor_id,image_path,detail,created_at),
+    complaint_comments(id,user_id,body,created_at),
+    complaint_reactions(user_id,kind,created_at)"""
+    if subset == "saved":
+        fields += ",saved:complaint_reactions!inner()"
 
-    # Load real Supabase tables
-    dept_rows = admin.table("departments").select("*").execute().data or []
-    dept_by_id = {d["id"]: d for d in dept_rows}
-    ward_rows = admin.table("wards").select("*").execute().data or []
-    ward_by_id = {w["id"]: w for w in ward_rows}
+    def complaints():
+        q = perf.scoped(admin.table("complaints").select(fields), user).is_(
+            "complaint_comments.deleted_at", "null"
+        )
+        if subset in ("active", "completed"):
+            closed = ["Awaiting Citizen Confirmation", "Confirmed Resolved"]
+            q = q.in_("status", closed) if subset == "completed" else q.not_.in_("status", closed)
+        elif subset == "author":
+            q = q.eq("user_id", str(author or uid))
+        elif subset == "saved":
+            q = q.eq("saved.user_id", uid).eq("saved.kind", "bookmark")
+        if user["staff"]:
+            q = q.order("priority")
+        q = q.order("submitted_at", desc=True).order("id")
+        if focus:
+            try:
+                uuid.UUID(focus)
+            except ValueError:
+                return []
+            return q.eq("id", focus).execute().data or []
+        return q.range(offset, offset + limit).execute().data or []
 
-    profile_rows = admin.table("public_profiles").select("*").execute().data or []
+    batch = perf.reads.submit(complaints)
+    dept = perf.reads.submit(perf.reference, "departments", "id,department_name,contact_email")
+    wards = perf.reads.submit(perf.reference, "wards", "id,city,ward_name,ward_number")
+    people = perf.reads.submit(perf.public_profiles)
+    follows = (
+        perf.reads.submit(
+            perf.rows,
+            lambda: admin.table("user_follows")
+            .select("following_id")
+            .eq("follower_id", uid)
+            .order("following_id"),
+        )
+        if not offset and not focus and not subset
+        else None
+    )
+    alerts = (
+        perf.reads.submit(
+            perf.rows,
+            lambda: admin.table("notifications")
+            .select("id,type,title,description,created_at,complaint_id,is_read")
+            .eq("user_id", uid)
+            .order("created_at", desc=True)
+            .order("id"),
+        )
+        if not offset and not focus and not subset
+        else None
+    )
+    comp_rows = batch.result()
+    more = len(comp_rows) > limit
+    comp_rows = comp_rows[:limit]
+    # The sidebar totals must cover the jurisdiction even when Home is paginated.
+    workload = None
+    if user["staff"] and more and not (offset or focus or subset):
+        workload = perf.reads.submit(
+            perf.rows,
+            lambda: perf.scoped(
+                admin.table("complaints").select("locality_text,ward_id,department_id,category"), user
+            )
+            .not_.in_("status", ["Awaiting Citizen Confirmation", "Confirmed Resolved"])
+            .order("id"),
+        )
+
+    def children(relation):
+        for c in comp_rows:
+            for row in sorted(c[relation], key=lambda r: r["created_at"]):
+                yield dict(row, complaint_id=c["id"])
+
+    dept_rows = dept.result()
+    dept_by_id = {r["id"]: r for r in dept_rows}
+    ward_by_id = {r["id"]: r for r in wards.result()}
+    profile_rows = people.result()
+    if not any(p["id"] == uid for p in profile_rows):
+        # A registration in another worker may postdate the cached directory.
+        perf.profiles.clear()
+        profile_rows = perf.public_profiles()
+        if not any(p["id"] == uid for p in profile_rows):
+            raise HTTPException(503, "Your profile is temporarily unavailable. Please retry.")
     accounts: dict[str, dict[str, Any]] = {}
     authority_ids: set[str] = set()
     for r in profile_rows:
+        if r.get("profile_image"):
+            perf.paths.put((_media_scope(user), "avatar", r["id"]), r["profile_image"])
         wid = r.get("ward_id")
         ward_obj = ward_by_id.get(wid) if wid else None
         if r["role"] in ("authority", "admin"):
@@ -1045,49 +1309,46 @@ def state(request: Request, response: Response):
             "handle": r["username"],
             "city": ward_obj["city"] if ward_obj else "Chennai",
             "demo": bool(r.get("is_demo")),
-            "followers": 0,
-            "following": 0,
+            "followers": r["followers"][0]["count"],
+            "following": r["following"][0]["count"],
             "reports": 0,
             "name": r["full_name"],
-            "ward": ward_obj["ward_number"] if ward_obj else "",
+            "ward": str(ward_obj["ward_number"]) if ward_obj else "",
             "bio": r.get("bio") or "",
             "locality": r.get("locality") or "",
             "joinedLabel": f"Joined {(r.get('created_at') or '')[:10]}",
-            "avatar": f"/api/image/avatar/{r['id']}" if r.get("profile_image") else None,
+            "avatar": (
+                f"/api/image/avatar/{r['id']}?width=128&v={token(r['profile_image'])[:12]}"
+                if r.get("profile_image")
+                else None
+            ),
         }
 
-    # Follows
-    follow_rows = admin.table("user_follows").select("follower_id,following_id").execute().data or []
-    following_handles: list[str] = []
-    for f in follow_rows:
-        src, tgt = f["follower_id"], f["following_id"]
-        if src in accounts:
-            accounts[src]["following"] += 1
-        if tgt in accounts:
-            accounts[tgt]["followers"] += 1
-        if src == uid and tgt in accounts:
-            following_handles.append(accounts[tgt]["handle"])
+    # Social data is optional. Preserve access to reports on partial failure.
+    warnings = []
+    deadline = time.monotonic() + 1
 
-    # Complaints (scoped by role)
-    comp_rows = (
-        admin.table("complaints")
-        .select("*")
-        .is_("deleted_at", "null")
-        .order("submitted_at", desc=True)
-        .execute()
-        .data
-        or []
-    )
+    def optional(task, name):
+        if not task:
+            return []
+        try:
+            return task.result(timeout=max(0, deadline - time.monotonic()))
+        except Exception:
+            warnings.append(name)
+            return []
 
+    following_handles = [
+        accounts[row["following_id"]]["handle"]
+        for row in optional(follows, "follows")
+        if row["following_id"] in accounts
+    ]
     issues: dict[str, dict[str, Any]] = {}
     for c in comp_rows:
         cid = c["id"]
         author_id = c["user_id"]
         if author_id in accounts:
             accounts[author_id]["reports"] += 1
-        if user["staff"] and not _authority_can_access(user, c):
-            continue
-        if not user["staff"] and not c.get("is_public", True) and author_id != uid:
+        if not _visible(user, c):
             continue
 
         author = accounts.get(
@@ -1129,7 +1390,7 @@ def state(request: Request, response: Response):
             "authorHandle": author["handle"],
             "avatar": author["avatar"],
             "locality": locality,
-            "ward": ward_obj["ward_number"] if ward_obj else "",
+            "ward": str(ward_obj["ward_number"]) if ward_obj else "",
             "createdAtMs": created_ms,
             "timeAgo": _ago(created_epoch),
             "isMine": author_id == uid,
@@ -1152,21 +1413,25 @@ def state(request: Request, response: Response):
                 created_ms,
                 issue["affectedCount"],
             )
-            if not demo_meta and c.get("ai_classification"):
-                issue["classification"] = {
-                    "detection": c["ai_classification"],
-                    "department": dept_name,
-                    "reason": f"Rule-based classification ({c['ai_classification']})",
-                }
+        if not demo_meta and c.get("ai_classification"):
+            issue["classification"] = {
+                "detection": c["ai_classification"],
+                "department": dept_name,
+                "reason": f"Rule-based classification ({c['ai_classification']})",
+            }
         issues[cid] = issue
 
     # Attach images
-    img_rows = admin.table("complaint_images").select("id,complaint_id,image_kind,alt_text").execute().data or []
+    img_rows = children("complaint_images")
     resolution_img_by_complaint: dict[str, str] = {}
     for img in img_rows:
         cid = img["complaint_id"]
         if cid not in issues:
             continue
+        perf.paths.put(
+            (_media_scope(user), "photo" if img["image_kind"] == "evidence" else "completion", img["id"]),
+            img["storage_path"],
+        )
         if img["image_kind"] == "evidence":
             url = f"/api/image/photo/{img['id']}"
             issues[cid]["images"].append({"url": url, "alt": img.get("alt_text") or issues[cid]["title"]})
@@ -1174,8 +1439,19 @@ def state(request: Request, response: Response):
         else:
             resolution_img_by_complaint[cid] = f"/api/image/completion/{img['id']}"
 
+    for c in comp_rows:
+        cid = c["id"]
+        if cid not in issues:
+            continue
+        if not issues[cid]["images"] and c.get("image_url"):
+            perf.paths.put((_media_scope(user), "photo", cid), c["image_url"])
+            url = f"/api/image/photo/{cid}"
+            issues[cid].update(imageUrl=url, images=[dict(url=url, alt=c["title"])])
+        if c.get("resolution_image_url") and cid not in resolution_img_by_complaint:
+            perf.paths.put((_media_scope(user), "completion", cid), c["resolution_image_url"])
+            resolution_img_by_complaint[cid] = f"/api/image/completion/{cid}"
     # Reactions
-    rx_rows = admin.table("complaint_reactions").select("user_id,complaint_id,kind,created_at").execute().data or []
+    rx_rows = children("complaint_reactions")
     affected_by_users: list[dict[str, Any]] = []
     for rx in rx_rows:
         cid = rx["complaint_id"]
@@ -1183,7 +1459,9 @@ def state(request: Request, response: Response):
             continue
         issue = issues[cid]
         if rx["user_id"] == uid:
-            key = {"affected": "isAffectedByMe", "bookmark": "isBookmarked", "follow": "isFollowing"}.get(rx["kind"])
+            key = {"affected": "isAffectedByMe", "bookmark": "isBookmarked", "follow": "isFollowing"}.get(
+                rx["kind"]
+            )
             if key:
                 issue[key] = True
         elif rx["kind"] == "affected" and issue["isMine"] and rx["user_id"] in accounts:
@@ -1198,15 +1476,7 @@ def state(request: Request, response: Response):
             )
 
     # Comments
-    comment_rows = (
-        admin.table("complaint_comments")
-        .select("id,complaint_id,user_id,body,created_at")
-        .is_("deleted_at", "null")
-        .order("created_at")
-        .execute()
-        .data
-        or []
-    )
+    comment_rows = children("complaint_comments")
     for cm in comment_rows:
         cid = cm["complaint_id"]
         if cid not in issues:
@@ -1226,14 +1496,7 @@ def state(request: Request, response: Response):
         )
 
     # Timeline updates
-    upd_rows = (
-        admin.table("complaint_updates")
-        .select("id,complaint_id,actor_id,event_type,detail,image_path,created_at")
-        .order("created_at")
-        .execute()
-        .data
-        or []
-    )
+    upd_rows = children("complaint_updates")
     for u in upd_rows:
         cid = u["complaint_id"]
         if cid not in issues:
@@ -1241,8 +1504,20 @@ def state(request: Request, response: Response):
         acc = accounts.get(u["actor_id"], {"name": "CivicConnect", "id": u["actor_id"]})
         ev = u["event_type"]
         completion_url = None
+        if ev == "priority" and " → " in (u["detail"] or ""):
+            original = u["detail"].split(" → ")[0]
+            if original in TARGETS and not any(
+                step["status"] == "priority" for step in issues[cid]["updates"]
+            ):
+                issues[cid]["originalPriority"] = original
+        if ev == "photo" and u.get("image_path"):
+            perf.paths.put((_media_scope(user), "completion", u["id"]), u["image_path"])
         if ev == "photo":
-            completion_url = f"/api/image/completion/{u['id']}" if u.get("image_path") else resolution_img_by_complaint.get(cid)
+            completion_url = (
+                f"/api/image/completion/{u['id']}"
+                if u.get("image_path")
+                else resolution_img_by_complaint.get(cid)
+            )
         issues[cid]["updates"].append(
             {
                 "id": u["id"],
@@ -1259,32 +1534,55 @@ def state(request: Request, response: Response):
         )
 
     # Ensure every complaint has at least an initial Submitted timeline entry
+    by_id = {c["id"]: c for c in comp_rows}
     for cid, issue in issues.items():
-        if not issue["updates"]:
-            issue["updates"].append(
+        if not any(u["status"] == "reported" for u in issue["updates"]):
+            issue["updates"].insert(
+                0,
                 {
                     "id": "start",
                     "actor": issue["authorName"],
-                    "actorId": next((c["user_id"] for c in comp_rows if c["id"] == cid), uid),
+                    "actorId": by_id[cid]["user_id"],
                     "at": issue["createdAtMs"],
                     "label": "Submitted",
                     "detail": issue["title"],
                     "status": "reported",
                     "department": issue["department"],
-                    "timestamp": datetime.fromtimestamp(issue["createdAtMs"] / 1000, IST).strftime("%d %b %Y, %H:%M IST"),
-                }
+                    "timestamp": datetime.fromtimestamp(issue["createdAtMs"] / 1000, IST).strftime(
+                        "%d %b %Y, %H:%M IST"
+                    ),
+                },
             )
 
+        if (
+            issue["status"] in ("resolved", "awaiting")
+            and not any(u["status"] == "completed" for u in issue["updates"])
+            and by_id[cid]["resolution_notes"]
+        ):
+            issue["updates"].append(
+                dict(
+                    id="notes-" + cid,
+                    status="remark",
+                    label="Resolution remarks",
+                    detail=by_id[cid]["resolution_notes"],
+                    department=issue["department"],
+                    timestamp="",
+                )
+            )
+        if cid in resolution_img_by_complaint and not any(u.get("completion") for u in issue["updates"]):
+            issue["updates"].append(
+                dict(
+                    id="resolution-" + cid,
+                    status="photo",
+                    label=EVENT_LABELS["photo"],
+                    detail=by_id[cid]["resolution_notes"] or "",
+                    completion=resolution_img_by_complaint[cid],
+                    department=issue["department"],
+                    timestamp="",
+                )
+            )
     # Notifications
-    notif_rows = (
-        admin.table("notifications")
-        .select("*")
-        .eq("user_id", uid)
-        .order("created_at", desc=True)
-        .execute()
-        .data
-        or []
-    )
+    notif_rows = optional(alerts, "notifications")
     notifications = [
         {
             "id": n["id"],
@@ -1304,29 +1602,60 @@ def state(request: Request, response: Response):
         dept_obj = dept_by_id.get(prof.get("department_id")) if prof.get("department_id") else None
         all_dept_names = [d["department_name"] for d in dept_rows]
         authority_payload = {
-            "department": "*" if (user["admin"] or user["supervisor"]) else (dept_obj["department_name"] if dept_obj else wf.PUBLIC),
+            "department": (
+                "*"
+                if (user["admin"] or user["supervisor"])
+                else (dept_obj["department_name"] if dept_obj else wf.PUBLIC)
+            ),
             "jurisdiction": prof.get("locality") or "Chennai",
             "supervisor": 1 if user["supervisor"] else 0,
             "contact": (dept_obj or {}).get("contact_email") or "",
-            "departments": all_dept_names if (user["admin"] or user["supervisor"]) else ([dept_obj["department_name"]] if dept_obj else []),
-            "directory": [
-                {
-                    "id": p["id"],
-                    "name": p["full_name"],
-                    "department": dept_by_id.get(p.get("department_id"), {}).get("department_name", "*"),
-                }
-                for p in profile_rows
-                if p["role"] in ("authority", "admin")
-            ]
-            if user["supervisor"]
-            else [],
+            "departments": (
+                all_dept_names
+                if (user["admin"] or user["supervisor"])
+                else ([dept_obj["department_name"]] if dept_obj else [])
+            ),
+            "directory": (
+                [
+                    {
+                        "id": p["id"],
+                        "name": p["full_name"],
+                        "department": dept_by_id.get(p.get("department_id"), {}).get(
+                            "department_name", "*"
+                        ),
+                    }
+                    for p in profile_rows
+                    if p["role"] in ("authority", "admin")
+                ]
+                if user["supervisor"]
+                else []
+            ),
         }
 
+        if workload:
+            authority_payload["workload"] = [
+                dict(
+                    department=dept_by_id.get(r["department_id"], {}).get("department_name", wf.PUBLIC),
+                    category=DB_TO_UI_CATEGORY.get(r["category"], "Other"),
+                    locality=r["locality_text"] or ward_by_id.get(r["ward_id"], {}).get("ward_name", ""),
+                )
+                for r in optional(workload, "workload")
+            ]
+    response.headers["Server-Timing"] = (
+        f"session;dur={(authenticated - started) * 1000:.1f}, "
+        f"feed;dur={(time.monotonic() - authenticated) * 1000:.1f}"
+    )
     return {
+        "warnings": warnings,
+        "hasMore": more,
         "me": accounts[uid],
         "staff": user["staff"],
         "authority": authority_payload,
-        "accounts": list(accounts.values()),
+        "accounts": (
+            [a for a in accounts.values() if a["reports"]]
+            if offset or subset or focus
+            else list(accounts.values())
+        ),
         "issues": list(issues.values()),
         "notifications": notifications,
         "affectedByUsers": affected_by_users,

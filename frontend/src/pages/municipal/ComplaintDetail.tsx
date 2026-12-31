@@ -1,9 +1,10 @@
+import { ComplaintPhoto } from '@/components/feed/ComplaintPhoto'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/common/UserAvatar'
-import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { useComplaint, useCivicFeed } from '@/hooks/useCivicFeed'
 import { readPhoto } from '@/utils/api'
 import type { CivicIssue } from '@/types/issue'
 import {
@@ -24,7 +25,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
   const [busy, working] = useState(false)
   const [priority, choose] = useState(i.rank!.band)
   const [department, route] = useState(i.department)
-  const [officer, assign] = useState(i.officer ?? 0)
+  const [officer, assign] = useState(i.officer ?? '')
   const [reason, explain] = useState('')
   const [message, setMessage] = useState('')
   const started = i.status === 'in_progress'
@@ -126,7 +127,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
             </label>
             <div className="grid grid-cols-2 gap-2">
               {images.map((src, n) => (
-                <img
+                <ComplaintPhoto
                   className="h-32 w-full object-contain rounded-xl"
                   key={n}
                   src={src}
@@ -183,7 +184,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
                 value={department}
                 onChange={(e) => {
                   route(e.target.value)
-                  assign(0)
+                  assign('')
                 }}
               >
                 {a.departments.map((d) => (
@@ -194,9 +195,9 @@ function Work({ issue: i }: { issue: CivicIssue }) {
                 className={field}
                 aria-label="Assigned officer"
                 value={officer}
-                onChange={(e) => assign(Number(e.target.value))}
+                onChange={(e) => assign(e.target.value)}
               >
-                <option value={0}>Department queue</option>
+                <option value="">Department queue</option>
                 {a.directory
                   .filter(
                     (o) => o.department === '*' || o.department === department,
@@ -210,7 +211,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
               <Button
                 disabled={
                   !reason.trim() ||
-                  (department === i.department && officer === (i.officer ?? 0))
+                  (department === i.department && officer === (i.officer ?? ''))
                 }
                 onClick={() => submit('assign')}
               >
@@ -241,7 +242,7 @@ function similar(i: CivicIssue, j: CivicIssue) {
 export function ComplaintDetail() {
   const { id } = useParams()
   const { issues, accounts } = useCivicFeed()
-  const i = issues.find((item) => item.id === id)
+  const { issue: i, notice } = useComplaint(id)
   useEffect(() => {
     const previous = document.title
     if (i) document.title = i.ticketCode + ' · ' + i.title
@@ -249,6 +250,7 @@ export function ComplaintDetail() {
       document.title = previous
     }
   }, [i?.ticketCode, i?.title])
+  if (notice) return notice
   if (!i)
     return (
       <Card className="p-5">Complaint unavailable in your department.</Card>
@@ -284,7 +286,7 @@ export function ComplaintDetail() {
             <p className="whitespace-pre-wrap">{i.description}</p>
             {i.images?.map((img) => (
               <a {...tab} className="block" key={img.url} href={img.url}>
-                <img
+                <ComplaintPhoto
                   src={img.url}
                   alt={img.alt}
                   className="w-full max-h-96 rounded-xl object-contain bg-muted"
@@ -376,7 +378,7 @@ export function ComplaintDetail() {
                   </p>
                   <p className="whitespace-pre-wrap mt-1">{u.detail}</p>
                   {u.completion && (
-                    <img
+                    <ComplaintPhoto
                       className="w-full object-contain rounded-xl mt-2"
                       src={u.completion}
                       alt="Resolution photograph"

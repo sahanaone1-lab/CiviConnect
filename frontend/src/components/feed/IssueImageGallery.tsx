@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { ComplaintPhoto } from './ComplaintPhoto'
 import { ImageOff } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import type { IssueImage } from '@/types/issue'
@@ -11,42 +11,31 @@ interface IssueImageGalleryProps {
   onClick?: () => void
   className?: string
   compact?: boolean
+  original?: boolean
 }
 
 function ImageTile({
   image,
+  original,
   className,
   overlayCount,
 }: {
+  original: boolean
   image: IssueImage
   className?: string
   overlayCount?: number
 }) {
-  const [failed, setFailed] = useState(false)
-
-  if (failed || !image.url) {
-    return (
-      <div
-        className={cn(
-          'flex h-full w-full flex-col items-center justify-center gap-1 bg-muted text-muted-foreground',
-          className,
-        )}
-      >
-        <ImageOff className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-        <span className="text-[11px] font-medium text-muted-foreground">
-          Image unavailable
-        </span>
-      </div>
-    )
-  }
-
   return (
-    <div className={cn('relative h-full w-full overflow-hidden bg-muted', className)}>
-      <img
+    <div
+      className={cn(
+        'relative h-full w-full overflow-hidden bg-muted',
+        className,
+      )}
+    >
+      <ComplaintPhoto
+        variant={original ? 'original' : 'feed'}
         src={image.url}
         alt={image.alt}
-        loading="lazy"
-        onError={() => setFailed(true)}
         className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.015]"
       />
       {overlayCount !== undefined && overlayCount > 0 && (
@@ -70,12 +59,18 @@ export function IssueImageGallery({
   onClick,
   className,
   compact = false,
+  original = false,
 }: IssueImageGalleryProps) {
   const resolved: IssueImage[] =
     images && images.length > 0
       ? images
       : fallbackUrl
-        ? [{ url: fallbackUrl, alt: fallbackAlt ?? categoryLabel ?? 'Civic issue photo' }]
+        ? [
+            {
+              url: fallbackUrl,
+              alt: fallbackAlt ?? categoryLabel ?? 'Civic issue photo',
+            },
+          ]
         : []
 
   const content = (() => {
@@ -100,8 +95,10 @@ export function IssueImageGallery({
 
     if (resolved.length === 1) {
       return (
-        <div className={cn('w-full', compact ? 'aspect-[16/10]' : 'aspect-[16/9]')}>
-          <ImageTile image={resolved[0]} />
+        <div
+          className={cn('w-full', compact ? 'aspect-[16/10]' : 'aspect-[16/9]')}
+        >
+          <ImageTile original={original} image={resolved[0]} />
         </div>
       )
     }
@@ -109,8 +106,8 @@ export function IssueImageGallery({
     if (resolved.length === 2) {
       return (
         <div className="grid aspect-[16/9] w-full grid-cols-2 gap-1 bg-card">
-          <ImageTile image={resolved[0]} />
-          <ImageTile image={resolved[1]} />
+          <ImageTile original={original} image={resolved[0]} />
+          <ImageTile original={original} image={resolved[1]} />
         </div>
       )
     }
@@ -118,10 +115,10 @@ export function IssueImageGallery({
     if (resolved.length === 3) {
       return (
         <div className="grid aspect-[16/9] w-full grid-cols-2 gap-1 bg-card">
-          <ImageTile image={resolved[0]} />
+          <ImageTile original={original} image={resolved[0]} />
           <div className="grid grid-rows-2 gap-1">
-            <ImageTile image={resolved[1]} />
-            <ImageTile image={resolved[2]} />
+            <ImageTile original={original} image={resolved[1]} />
+            <ImageTile original={original} image={resolved[2]} />
           </div>
         </div>
       )
@@ -130,17 +127,22 @@ export function IssueImageGallery({
     const extraCount = resolved.length - 4
     return (
       <div className="grid aspect-[16/9] w-full grid-cols-2 grid-rows-2 gap-1 bg-card">
-        <ImageTile image={resolved[0]} />
-        <ImageTile image={resolved[1]} />
-        <ImageTile image={resolved[2]} />
-        <ImageTile image={resolved[3]} overlayCount={extraCount > 0 ? extraCount : undefined} />
+        <ImageTile original={original} image={resolved[0]} />
+        <ImageTile original={original} image={resolved[1]} />
+        <ImageTile original={original} image={resolved[2]} />
+        <ImageTile
+          original={original}
+          image={resolved[3]}
+          overlayCount={extraCount > 0 ? extraCount : undefined}
+        />
       </div>
     )
   })()
 
   const wrapperClass = cn(
     'block w-full overflow-hidden rounded-xl border border-border bg-muted',
-    onClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    onClick &&
+      'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     className,
   )
 
