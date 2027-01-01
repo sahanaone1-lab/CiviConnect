@@ -140,6 +140,7 @@ export interface CivicIssue {
   isBookmarked: boolean
   isFollowing: boolean
   isMine: boolean
+  isPublic?: boolean
   shareCount: number
   feedBucket: 'for_you' | 'following' | 'both'
   distanceKm: number

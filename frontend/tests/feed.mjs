@@ -12,7 +12,7 @@ try {
   browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || 'chrome',
   })
-  const photo = readFileSync('../backend/demo_media/q0.jpg')
+  const photo = readFileSync('src/assets/pothole-mg-road.jpg')
   for (const width of [390, 1360]) {
     const mobile = width < 600
     const page = await browser.newPage({
@@ -286,7 +286,7 @@ try {
     )
     await press(card.getByRole('link', { name: me.name }).last())
     await page.waitForURL('**/users/resident')
-    await page.getByText('Reports by Resident').waitFor()
+    await page.getByRole('navigation', { name: 'Profile sections' }).waitFor()
     await loaded(card.locator('img[src*="complaints/case/photo1"]'))
     for (const path of [
       'my-complaints',

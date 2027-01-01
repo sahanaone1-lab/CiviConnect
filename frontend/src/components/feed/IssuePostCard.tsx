@@ -29,6 +29,7 @@ interface IssuePostCardProps {
   issue: CivicIssue
   /** Hide noisy category/department/priority/status pills on the clean homepage feed. */
   showMetadata?: boolean
+  showTicket?: boolean
   priority?: boolean
   authorityActions?: ReactNode
   onToggleAffected: (id: string) => void
@@ -41,6 +42,7 @@ interface IssuePostCardProps {
 export function IssuePostCard({
   issue,
   showMetadata = true,
+  showTicket = false,
   priority = false,
   authorityActions,
   onToggleAffected,
@@ -216,6 +218,9 @@ export function IssuePostCard({
         {/* E. Issue Metadata (shown on Explore / detail views; omitted on clean Homepage) */}
         {showMetadata && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {showTicket && (
+              <span className="font-mono text-muted-foreground">{issue.ticketCode}</span>
+            )}
             <span className="rounded-full bg-muted px-2.5 py-0.5 font-medium text-foreground">
               {issue.category}
             </span>

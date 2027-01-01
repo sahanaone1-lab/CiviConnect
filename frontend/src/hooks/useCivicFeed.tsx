@@ -13,7 +13,6 @@ import type {
   CitizenAccount,
   DemoCase,
   ActivityNotification,
-  AffectedUserEntry,
   CivicIssue,
   ComplaintHistory,
   NewIssueDraft,
@@ -32,7 +31,6 @@ interface State {
   issues: CivicIssue[]
   accounts: CitizenAccount[]
   notifications: ActivityNotification[]
-  affectedByUsers: AffectedUserEntry[]
   followingHandles: string[]
 }
 
@@ -52,7 +50,6 @@ function appendPage(state: State, page: State): State {
       ...a,
       reports: (a.reports ?? 0) + (accounts.get(a.id)?.reports ?? 0),
     })),
-    affectedByUsers: [...state.affectedByUsers, ...page.affectedByUsers],
   }
 }
 
@@ -64,21 +61,13 @@ function collection(path: string, search: string, state?: State | null) {
     return new URLSearchParams(search).has('completed') ? 'completed' : 'active'
   if (path === '/municipal/completed') return 'completed'
   if (path === '/bookmarks') return 'saved'
-  if (path.startsWith('/profile') || path === '/my-complaints') return 'author'
-  if (path.startsWith('/users/')) {
-    const account = state.accounts.find(
-      (a) => a.handle === path.slice(7).replace(/^@/, ''),
-    )
-    if (account) return 'author&author=' + account.id
-  }
+  if (path === '/my-complaints') return 'author'
   return ''
 }
 function prefixLength(feed: State, subset: string) {
-  const author = feed.accounts.find((a) => subset === 'author&author=' + a.id)
   return feed.issues.filter((i) => {
     if (subset === 'saved') return i.isBookmarked
     if (subset === 'author') return i.isMine
-    if (author) return i.authorHandle === author.handle
     return (
       ['awaiting', 'resolved'].includes(i.status) === (subset === 'completed')
     )
@@ -249,6 +238,8 @@ function useSession() {
         '/notifications',
         '/municipal/notifications',
       ].includes(pathname) ||
+      pathname.startsWith('/profile') ||
+      pathname.startsWith('/users/') ||
       pathname === '/municipal/profile' ||
       pathname === '/settings' ||
       pathname === '/municipal/settings' ||
@@ -323,6 +314,11 @@ function useSession() {
     [progressCache],
   )
   const notifications = state?.notifications ?? []
+  // Profile tabs share reads for the current authenticated feed snapshot.
+  const profileCache = useMemo(
+    () => new Map<string, Promise<unknown>>(),
+    [state?.me.id, revision],
+  )
   return {
     ready: state !== undefined,
     hasMore: state?.hasMore,
@@ -344,7 +340,7 @@ function useSession() {
     notifications,
     accounts: state?.accounts ?? [],
     followingHandles: state?.followingHandles ?? [],
-    affectedByUsers: state?.affectedByUsers ?? [],
+    profileCache,
     unreadCount: notifications.filter((n) => n.unread).length,
     bookmarkedCount: issues.filter((i) => i.isBookmarked).length,
     searchQuery,

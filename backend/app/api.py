@@ -572,6 +572,7 @@ class MediaKey(BaseModel):
 
 
 class Profile(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
     bio: str = Field(max_length=240)
     locality: str = Field(max_length=100)
     avatar: str | None = None
@@ -585,6 +586,10 @@ def profile(body: Profile, user=Depends(current)):
         "locality": body.locality.strip(),
         "bio": body.bio.strip(),
     }
+    if body.name is not None:
+        if not body.name.strip():
+            raise HTTPException(400, "Enter your full name.")
+        updates["full_name"] = body.name.strip()
     if body.avatarKey or body.avatar:
         if not s3.is_s3_ready():
             raise HTTPException(503, "Amazon S3 storage is not configured.")
@@ -593,6 +598,8 @@ def profile(body: Profile, user=Depends(current)):
             key = s3.validate_object_key(body.avatarKey)
             if not key.startswith(f"profiles/{user['id']}/"):
                 raise ValueError("Invalid avatar scope.")
+            if body.avatarThumbnailKey and body.avatarThumbnailKey != s3.make_thumbnail_key(key):
+                raise ValueError("The thumbnail does not match this profile photo.")
             meta = s3.verify_uploaded_object(key)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -1471,6 +1478,111 @@ def stats(user=Depends(_read_user)):
     return perf.statistics(perf.rows(query), user["id"])
 
 
+@router.get("/profiles/{author}/reports")
+def profile_reports(author: uuid.UUID, impact: bool = False, user=Depends(_read_user)):
+    """Report summaries for sorting across feed pages. Only the owner gets reaction previews."""
+    own = str(author) == user["id"]
+    if impact and not own:
+        raise HTTPException(403, "Only the reporter can see affected citizens.")
+    fields = "id,title,complaint_number,submitted_at,status,affected_count,locality_text,ward_id"
+    if impact:
+        fields += (
+            ",recent:complaint_reactions(user_id,created_at),"
+            "complaint_images(id,image_kind,storage_provider,s3_key,thumbnail_key,etag,created_at)"
+        )
+
+    def query():
+        q = perf.scoped(get_supabase_admin_client().table("complaints").select(fields), user)
+        q = q.eq("user_id", str(author))
+        if not own:
+            q = q.eq("is_public", True)
+        if impact:
+            q = (
+                q.eq("recent.kind", "affected")
+                .order("created_at", desc=True, foreign_table="recent")
+                .order("user_id", foreign_table="recent")
+                .limit(3, foreign_table="recent")
+                .eq("complaint_images.image_kind", "evidence")
+                .eq("complaint_images.storage_provider", "s3")
+                .order("created_at", foreign_table="complaint_images")
+                .limit(1, foreign_table="complaint_images")
+            )
+        return q.order("submitted_at", desc=True).order("id")
+
+    wards = {w["id"]: w["ward_name"] for w in perf.reference("wards", "id,city,ward_name,ward_number")}
+    result = []
+    for row in perf.rows(query):
+        item = dict(
+            id=row["id"],
+            ticketCode=row["complaint_number"],
+            title=row["title"],
+            status=DB_TO_UI_STATUS[row["status"]],
+            affectedCount=row["affected_count"],
+            locality=row["locality_text"] or wards.get(row["ward_id"], ""),
+            createdAtMs=_parse_iso(row["submitted_at"]) * 1000,
+        )
+        if impact:
+            item["recent"] = row["recent"]
+            photo = next(iter(_pictures(row, "photo", user).values()), None)
+            if photo:
+                item.update(imageUrl=photo["url"], thumbnailUrl=photo["thumbnailUrl"])
+        result.append(item)
+    return result
+
+
+@router.get("/profile/affected/search")
+def affected_search(q: str, user=Depends(_read_user)):
+    """Return matching report IDs, never the expanded member lists."""
+    term = q.strip().lstrip("@").casefold()
+    if not term or len(term) > 120:
+        return []
+    people = [
+        p["id"]
+        for p in perf.public_profiles()
+        if term in p["full_name"].casefold() or term in p["username"].casefold()
+    ]
+    matches = set()
+    for start in range(0, len(people), 75):
+        ids = people[start : start + 75]
+        rows = perf.rows(
+            lambda: (
+                get_supabase_admin_client()
+                .table("complaints")
+                .select("id,hit:complaint_reactions!inner()")
+                .eq("user_id", user["id"])
+                .is_("deleted_at", "null")
+                .eq("hit.kind", "affected")
+                .in_("hit.user_id", ids)
+                .order("id")
+            )
+        )
+        matches.update(row["id"] for row in rows)
+    return sorted(matches)
+
+
+@router.get("/profile/affected/{rid}")
+def affected_page(rid: uuid.UUID, offset: int = 0, user=Depends(_read_user)):
+    start = max(0, offset)
+    rows = (
+        get_supabase_admin_client()
+        .table("complaint_reactions")
+        .select("user_id,created_at,complaints!inner(user_id,deleted_at)")
+        .eq("complaint_id", str(rid))
+        .eq("kind", "affected")
+        .eq("complaints.user_id", user["id"])
+        .is_("complaints.deleted_at", "null")
+        .order("created_at", desc=True)
+        .order("user_id")
+        .range(start, start + 20)
+        .execute()
+        .data
+    )
+    return {
+        "items": [dict(user_id=r["user_id"], created_at=r["created_at"]) for r in rows[:20]],
+        "hasMore": len(rows) > 20,
+    }
+
+
 @router.get("/state")
 def state(
     request: Request,
@@ -1480,6 +1592,7 @@ def state(
     focus: str = "",
     subset: Literal["active", "completed", "saved", "author", ""] = "",
     author: uuid.UUID | None = None,
+    report_ids: str = "",
 ):
     from . import communication as comm
     started = time.monotonic()
@@ -1499,6 +1612,14 @@ def state(
     topic = comm.inbox(uid)
     limit = min(60, max(1, limit))
     offset = max(0, offset)
+    selected = []
+    if report_ids:
+        try:
+            if subset != "author" or len(report_ids) > 740:
+                raise ValueError()
+            selected = [str(uuid.UUID(value)) for value in report_ids.split(",")]
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid profile report selection.") from exc
     # One scoped embedding replaces independent scans of all four child tables.
     # Citizens only need the latest event for the digest and cache invalidation.
     # Municipal records use the history for completion dates, review and triage.
@@ -1522,6 +1643,9 @@ def state(
 
     def complaints():
         q = perf.scoped(admin.table("complaints").select(fields),user)
+        # Only the viewer's toggles are needed in the feed. The owner's
+        # Affected By tab retrieves other citizens separately, on demand.
+        q = q.eq("complaint_reactions.user_id", uid)
         if topic:
             q = q.eq("complaint_chats.chat_messages.recipient_id",uid).is_("complaint_chats.chat_messages.read_at","null").is_("complaint_chats.chat_messages.deleted_at","null")
         if subset in ("active", "completed"):
@@ -1529,6 +1653,10 @@ def state(
             q = q.in_("status", closed) if subset == "completed" else q.not_.in_("status", closed)
         elif subset == "author":
             q = q.eq("user_id", str(author or uid))
+            if selected:
+                q = q.in_("id", selected)
+                if author and str(author) != uid:
+                    q = q.eq("is_public", True)
         elif subset == "saved":
             q = q.eq("saved.user_id", uid).eq("saved.kind", "bookmark")
         if user["staff"]:
@@ -1701,6 +1829,7 @@ def state(
             "createdAtMs": created_ms,
             "timeAgo": _ago(created_epoch),
             "isMine": author_id == uid,
+            "isPublic": c["is_public"],
             "images": [],
             "comments": [],
             "updates": [],
@@ -1750,7 +1879,6 @@ def state(
 
     # Reactions
     rx_rows = children("complaint_reactions")
-    affected_by_users: list[dict[str, Any]] = []
     for rx in rx_rows:
         cid = rx["complaint_id"]
         if cid not in issues:
@@ -1762,16 +1890,6 @@ def state(
             )
             if key:
                 issue[key] = True
-        elif rx["kind"] == "affected" and issue["isMine"] and rx["user_id"] in accounts:
-            affected_by_users.append(
-                {
-                    "userHandle": accounts[rx["user_id"]]["handle"],
-                    "issueId": cid,
-                    "issueTicketCode": issue["ticketCode"],
-                    "issueTitle": issue["title"],
-                    "markedAgo": _ago(_parse_iso(rx.get("created_at"))),
-                }
-            )
 
     # Comments
     comment_rows = children("complaint_comments")
@@ -1879,6 +1997,5 @@ def state(
         ),
         "issues": list(issues.values()),
         "notifications": notifications,
-        "affectedByUsers": affected_by_users,
         "followingHandles": following_handles,
     }
