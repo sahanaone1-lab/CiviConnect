@@ -1,4 +1,4 @@
-"""Media upload & URL endpoints backed by Amazon S3 + CloudFront (with Supabase fallback)."""
+"""Media upload & URL endpoints backed by Amazon S3 + CloudFront."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def media_config(user=Depends(api._read_user)):
 
 
 @router.post("/media/presign")
-def presign_upload(body: PresignRequest, user=Depends(api._read_user)):
+def presign_upload(body: PresignRequest, user=Depends(api.current)):
     if not s3.is_s3_ready():
         raise HTTPException(503, "Direct S3 uploads are not configured yet.")
     scope_id = _authorize_upload(body.kind, body.complaintId, user)
@@ -121,7 +121,7 @@ def presign_upload(body: PresignRequest, user=Depends(api._read_user)):
 
 
 @router.post("/media/complete")
-def complete_upload(body: CompleteUploadRequest, user=Depends(api._read_user)):
+def complete_upload(body: CompleteUploadRequest, user=Depends(api.current)):
     if not s3.is_s3_ready():
         raise HTTPException(503, "Direct S3 uploads are not configured yet.")
     scope_id = _authorize_upload(body.kind, body.complaintId, user)

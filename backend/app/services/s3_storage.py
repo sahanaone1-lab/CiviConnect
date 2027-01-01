@@ -7,7 +7,7 @@ Security invariants:
 - Private chat attachments (``chat-attachments/``) NEVER receive unrestricted
   CloudFront URLs; they are served only through short-lived signed GET URLs
   after application-level authorisation.
-- Fails gracefully to legacy Supabase Storage when AWS env vars are unset.
+- No local or Supabase Storage fallback.
 """
 
 from __future__ import annotations
@@ -18,20 +18,12 @@ import re
 import uuid
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from PIL import Image, ImageOps
 
-try:
-    from dotenv import load_dotenv
-
-    _PROJECT_ROOT = Path(__file__).resolve().parents[3]
-    load_dotenv(_PROJECT_ROOT / ".env", override=False)
-    load_dotenv(_PROJECT_ROOT / "backend" / ".env", override=False)
-except ImportError:
-    pass
+from ..core import config as _config  # Load local settings before client creation.
 
 try:
     import boto3
@@ -138,11 +130,12 @@ def get_s3_config() -> S3Config:
 
 
 def is_s3_ready() -> bool:
-    return boto3 is not None and get_s3_config().is_configured
+    cfg = get_s3_config()
+    return boto3 is not None and cfg.is_configured and cfg.has_cloudfront
 
 
 _s3_client: Any = None
-_s3_client_sig: tuple[str, str, str, str] | None = None
+_s3_client_sig: tuple[str, ...] | None = None
 
 
 def get_s3_client() -> Any:
@@ -220,6 +213,8 @@ def make_object_key(kind: str, scope_id: str, content_type: str) -> str:
 
 def make_thumbnail_key(object_key: str) -> str:
     cleaned = validate_object_key(object_key)
+    if is_private_key(cleaned):
+        raise ValueError("Chat attachments cannot have public thumbnails.")
     if cleaned.startswith("thumbnails/"):
         return cleaned
     stem = cleaned.rsplit(".", 1)[0]
@@ -369,27 +364,26 @@ def get_public_url(object_key: str, *, version: str | None = None) -> str:
         if version:
             url += f"?v={quote(version, safe='')}"
         return url
-    # If CloudFront domain isn't set yet, return a short-lived S3 presigned GET URL
-    # so the private bucket stays protected while still displaying the image.
-    return get_private_url(cleaned, cache_control=PUBLIC_CACHE_CONTROL)
+    raise RuntimeError("AWS_CLOUDFRONT_DOMAIN is required for public media.")
 
 
 def get_private_url(
     object_key: str,
     *,
     expires_in: int | None = None,
-    cache_control: str = PRIVATE_CACHE_CONTROL,
 ) -> str:
     """Return a short-lived presigned S3 GET URL for authorized private access."""
     cleaned = validate_object_key(object_key)
     cfg = get_s3_config()
+    if not is_private_key(cleaned):
+        raise ValueError("Public images must use CloudFront.")
     ttl = expires_in if expires_in is not None else cfg.private_url_expires
     return get_s3_client().generate_presigned_url(
         ClientMethod="get_object",
         Params={
             "Bucket": cfg.bucket,
             "Key": cleaned,
-            "ResponseCacheControl": cache_control,
+            "ResponseCacheControl": PRIVATE_CACHE_CONTROL,
         },
         ExpiresIn=ttl,
         HttpMethod="GET",
@@ -402,7 +396,7 @@ def object_url(
     private: bool = False,
     version: str | None = None,
 ) -> str:
-    if private or is_private_key(object_key):
+    if private:
         return get_private_url(object_key)
     return get_public_url(object_key, version=version)
 

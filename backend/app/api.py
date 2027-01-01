@@ -1,4 +1,4 @@
-"""CivicConnect FastAPI routes backed directly by Supabase Auth, PostgreSQL & Storage.
+"""CivicConnect FastAPI routes backed directly by Supabase Auth, PostgreSQL and S3 media.
 
 Preserves 100% of the existing /api/* contract used by the frontend (including
 synthetic 0000 Aadhaar ID / username login, recovery codes, Citizen & Authority
@@ -27,9 +27,9 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from . import workflow as wf, performance as perf
+from .core.config import identity_secret, secure_cookies
 from .core.supabase_client import (
     SupabaseNotConfiguredError,
-    get_config,
     get_supabase_admin_client,
     get_supabase_client,
     auth_client,
@@ -118,15 +118,8 @@ REFRESH_COOKIE = "civic_rt"
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def _secret() -> bytes:
-    return os.getenv(
-        "IDENTITY_HASH_SECRET",
-        os.getenv("SECRET_KEY", "civic-dev-only-secret"),
-    ).encode("utf-8")
-
-
 def token(value: str) -> str:
-    return hmac.new(_secret(), value.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(identity_secret().encode("utf-8"), value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def identity(value: str) -> str:
@@ -141,7 +134,7 @@ def _set_auth_cookies(
     refresh_token: str,
     remember: bool = False,
 ) -> None:
-    secure = os.getenv("CIVIC_HTTPS") == "1"
+    secure = secure_cookies()
     max_age = 2592000 if remember else None
     response.set_cookie(
         ACCESS_COOKIE,
@@ -162,8 +155,8 @@ def _set_auth_cookies(
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(ACCESS_COOKIE)
-    response.delete_cookie(REFRESH_COOKIE)
+    for name in (ACCESS_COOKIE, REFRESH_COOKIE):
+        response.delete_cookie(name, secure=secure_cookies(), httponly=True, samesite="lax")
 
 
 def _parse_iso(ts: str | None) -> int:
@@ -410,7 +403,7 @@ def register(body: Registration):
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(409, f"Could not register account: {exc}") from exc
+        raise HTTPException(409, "Could not register account. Check your details and retry.") from exc
 
     perf.profiles.clear()
     return {"recovery": recovery}
@@ -667,6 +660,8 @@ def report(body: Report, user=Depends(current)):
                 key = s3.validate_object_key(item.objectKey)
                 if not key.startswith(f"complaints/{user['id']}/"):
                     raise ValueError("Invalid complaint photo scope.")
+                if item.thumbnailKey and item.thumbnailKey != s3.make_thumbnail_key(key):
+                    raise ValueError("The thumbnail does not match this photo.")
                 meta = s3.verify_uploaded_object(key)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
@@ -919,7 +914,6 @@ def action(rid: str, body: Action, user=Depends(current)):
         raise HTTPException(400, "Attach images only when resolving work.")
 
     admin = get_supabase_admin_client()
-    cfg = get_config()
     comp_res = (
         admin.table("complaints")
         .select(
@@ -1169,6 +1163,8 @@ def action(rid: str, body: Action, user=Depends(current)):
                         key = s3.validate_object_key(item.objectKey)
                         if not key.startswith(f"resolutions/{rid}/"):
                             raise ValueError("Invalid resolution photo scope.")
+                        if item.thumbnailKey and item.thumbnailKey != s3.make_thumbnail_key(key):
+                            raise ValueError("The thumbnail does not match this photo.")
                         meta = s3.verify_uploaded_object(key)
                     except ValueError as exc:
                         raise HTTPException(400, str(exc)) from exc
@@ -1277,18 +1273,6 @@ def _visible(user, c):
     if user["staff"]:
         return _authority_can_access(user, c)
     return c.get("is_public") or c["user_id"] == user["id"]
-
-
-def _photo_key(kind, reference):
-    if not reference:
-        return None
-    cfg = get_config()
-    bucket = cfg.complaint_bucket if kind == "photo" else cfg.resolution_bucket
-    try:
-        return perf.object_path(bucket, reference)
-    except HTTPException:
-        # Keep a bad reference isolated to its own tile, never fail the whole feed.
-        return reference
 
 
 def _pictures(c, kind, user):

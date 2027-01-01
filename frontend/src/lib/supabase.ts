@@ -4,14 +4,6 @@ import type { Database } from '@/types/supabase'
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim()
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
 
-export const COMPLAINT_IMAGES_BUCKET =
-  (import.meta.env.VITE_SUPABASE_COMPLAINT_BUCKET ?? '').trim() ||
-  'complaint-images'
-
-export const RESOLUTION_IMAGES_BUCKET =
-  (import.meta.env.VITE_SUPABASE_RESOLUTION_BUCKET ?? '').trim() ||
-  'resolution-images'
-
 function isPlaceholder(value: string): boolean {
   if (!value) return true
   const lower = value.toLowerCase()
@@ -43,7 +35,7 @@ function validateConfig(): { valid: boolean; error: string } {
     return {
       valid: false,
       error:
-        'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in CiviConnect/.env.',
+        'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the frontend environment.',
     }
   }
   try {

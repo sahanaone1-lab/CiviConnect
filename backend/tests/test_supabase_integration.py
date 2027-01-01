@@ -10,7 +10,6 @@ Usage (from CiviConnect/backend):
 
 from __future__ import annotations
 
-import io
 import sys
 import uuid
 from pathlib import Path
@@ -25,16 +24,7 @@ from app.core.supabase_client import (
     get_supabase_user_client,
     test_connection,
 )
-from app.services.supabase_service import upload_image
-
-
-def _tiny_png() -> bytes:
-    """Minimal valid 1x1 PNG image bytes (no external file needed)."""
-    return (
-        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
-        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
-    )
+from app.services import s3_storage as s3
 
 
 def _load_demo_creds() -> dict[str, tuple[str, str]]:
@@ -94,14 +84,14 @@ def run_checks() -> int:
     print(f"4. Demo citizen authenticated: {c_auth.user.id}")
     print(f"5. Demo authority authenticated: {r_auth.user.id}")
 
-    # 6. Upload complaint photograph to complaint-images
-    storage_path = upload_image(
-        access_token=c_auth.session.access_token,
-        content=_tiny_png(),
-        content_type="image/png",
-        kind="complaint",
+    # 6. Validate a real S3 upload signature offline. Do not write or delete media.
+    upload = s3.create_presigned_upload(
+        kind="complaint", scope_id=str(c_auth.user.id), content_type="image/png", file_size=100,
     )
-    print(f"6. Uploaded complaint photo to '{cfg.complaint_bucket}': {storage_path}")
+    storage_path = upload["objectKey"]
+    assert storage_path.startswith(f"complaints/{c_auth.user.id}/")
+    assert upload["url"].startswith(f"https://{s3.get_s3_config().bucket}.s3.ap-south-1.amazonaws.com/")
+    print("6. Signed a scoped S3 upload for the Mumbai region.")
 
     # 7. Submit a demo complaint as citizen
     ward_id = wards[0]["id"]
@@ -116,7 +106,6 @@ def run_checks() -> int:
                 "title": f"Integration test pothole {tag}",
                 "description": "Automated Phase 4 verification test complaint. Safe to soft-delete.",
                 "category": "Road pothole",
-                "image_url": storage_path,
                 "locality_text": "Demo Test Avenue",
                 "priority": "low",
                 "status": "Submitted",
@@ -193,7 +182,6 @@ def run_checks() -> int:
     if cfg.has_service_role:
         admin = get_supabase_admin_client()
         admin.table("complaints").delete().eq("id", cid).execute()
-        admin.storage.from_(cfg.complaint_bucket).remove([storage_path])
 
     print(f"\nALL CHECKS PASSED ({blocked_checks}/4 RLS negative tests verified).")
     return 0

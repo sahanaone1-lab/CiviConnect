@@ -1,3 +1,10 @@
+const base = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
+const apiBase = base.endsWith('/api') ? base : base + '/api'
+
+export function apiUrl(path: string) {
+  return apiBase + '/' + path.replace(/^\/?api\//, '')
+}
+
 // Only coalesce simultaneous reads. A write starts a new generation so a
 // pending response from an earlier session cannot overwrite a newer mutation.
 const reads = new Map<string, Promise<unknown>>()
@@ -16,11 +23,12 @@ export function api<T = void>(path: string, body?: unknown): Promise<T> {
 }
 async function request<T = void>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(
-    '/api/' + path,
+    apiUrl(path),
     body === undefined
-      ? { signal: AbortSignal.timeout(20000) }
+      ? { credentials: 'include', signal: AbortSignal.timeout(20000) }
       : {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json', 'X-Civic': '1' },
           body: JSON.stringify(body),
         },

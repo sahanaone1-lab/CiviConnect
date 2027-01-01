@@ -155,6 +155,8 @@ export async function uploadMediaToS3(
     }
 
     const putResp = await fetch(presign.url, {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       method: presign.method || 'PUT',
       headers: uploadHeaders,
       body: compressed,

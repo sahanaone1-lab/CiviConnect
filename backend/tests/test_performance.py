@@ -153,10 +153,9 @@ class PortalTests(TestCase):
 
     def test_thumbnail_cache(self):
         payload = photo()
-        with patch.object(performance, "get_supabase_admin_client") as client:
-            download = client.return_value.storage.from_.return_value.download
+        with patch.object(performance.s3, "download_bytes") as download:
             download.return_value = payload
-            path = str(uuid4())
+            path = "complaints/test/" + str(uuid4())
             for width in (480, 960, 480):
                 result = performance.media("bucket", path, width)
                 with Image.open(BytesIO(result)) as im:
@@ -208,9 +207,8 @@ class PortalTests(TestCase):
         self.assertEqual(performance.statistics(rows, "C"), performance.statistics([], "C"))
 
     def test_thumbnail_failure_does_not_hide_original(self):
-        path = str(uuid4())
-        with patch.object(performance, "get_supabase_admin_client") as client:
-            download = client.return_value.storage.from_.return_value.download
+        path = "complaints/test/" + str(uuid4())
+        with patch.object(performance.s3, "download_bytes") as download:
             download.side_effect = [OSError(), photo()]
             with self.assertRaises(HTTPException) as error:
                 performance.media("bucket", path, 480)

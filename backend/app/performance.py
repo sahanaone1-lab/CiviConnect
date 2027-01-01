@@ -9,6 +9,7 @@ from time import monotonic
 from urllib.parse import unquote, urlsplit
 from PIL import Image, ImageOps
 from fastapi import HTTPException
+from .services import s3_storage as s3
 from .core.supabase_client import get_config, get_supabase_admin_client
 
 reads = ThreadPoolExecutor(max_workers=10, thread_name_prefix="feed")
@@ -111,7 +112,9 @@ def object_path(bucket, reference):
 
 
 def media(bucket, path, width):
-    path = object_path(bucket, path)
+    path = s3.validate_object_key(path)
+    if s3.is_private_key(path):
+        raise HTTPException(403, "Private attachment.")
     key = (bucket, path, width)
     with locks[hash((bucket, path)) % len(locks)]:
         output = blobs.get(key)
@@ -120,7 +123,7 @@ def media(bucket, path, width):
         raw = blobs.get((bucket, path, 0))
         if raw is None:
             try:
-                raw = get_supabase_admin_client().storage.from_(bucket).download(path)
+                raw = s3.download_bytes(path)
             except Exception as exc:
                 raise HTTPException(503, "Photo unavailable. Please retry.") from exc
             blobs.put((bucket, path, 0), raw)
