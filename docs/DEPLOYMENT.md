@@ -4,9 +4,9 @@ Use the existing Supabase project, Mumbai S3 bucket and CloudFront distribution.
 
 ## 1. Decide the two origins
 
-Replace `<project>` and `<service>` below with the hosts actually assigned by Vercel and Render. Use the canonical HTTPS frontend origin, including a custom domain if applicable. These hosts cannot be inferred from the repository. Reserve the names in the provider dashboards before the first build, or update the settings and redeploy once the names are assigned.
+Replace `<project>` below with your assigned Vercel project name. If you use a custom frontend domain, use its canonical HTTPS origin throughout.
 
-- Browser → Vercel at `https://<project>.vercel.app/api/…` → Render at `https://<service>.onrender.com/api/…`.
+- Browser → Vercel at `https://<project>.vercel.app/api/…` → Render at `https://civiconnect-xzhh.onrender.com/api/…`.
 - Browser → S3 directly for presigned PUTs. FastAPI verifies uploads and generates public thumbnails in memory.
 - Browser → CloudFront for public images. Chat reads go through an authorised API route and a short-lived S3 redirect.
 
@@ -19,7 +19,7 @@ Use the [Render FastAPI settings](https://render.com/docs/deploy-fastapi) below 
 | Setting | Value |
 | --- | --- |
 | Service | Web Service, Python 3 |
-| Suggested name | `civicconnect-api` |
+| Existing service URL | `https://civiconnect-xzhh.onrender.com` |
 | Branch | `main` |
 | Root Directory | `backend` |
 | Build Command | `pip install -r requirements.txt` |
@@ -67,12 +67,11 @@ Set these **Production** environment variables in Vercel and redeploy after any 
 
 ```dotenv
 VITE_API_BASE_URL=/api
-RENDER_API_ORIGIN=https://<service>.onrender.com
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<public-anon-or-publishable-key>
 ```
 
-[frontend/vercel.ts](../frontend/vercel.ts) uses [Vercel build-time configuration](https://vercel.com/docs/project-configuration/vercel-ts) to create an [external rewrite](https://vercel.com/docs/rewrites) for API traffic before the SPA fallback. Keep `/api` out of `RENDER_API_ORIGIN`. The browser uses `VITE_API_BASE_URL=/api` for both JSON requests and private attachment routes. Vercel serves static assets and routes browser page refreshes to `/index.html`. The Vite dev proxy does not run in production.
+[frontend/vercel.json](../frontend/vercel.json) defines an [external rewrite](https://vercel.com/docs/routing/rewrites) for API traffic before the [SPA fallback](https://vercel.com/docs/frameworks/frontend/vite). The browser uses `VITE_API_BASE_URL=/api` for both JSON requests and private attachment routes. Vercel serves static assets and routes browser page refreshes to `/index.html`. The Vite proxy and `DEV_API_ORIGIN` are development-only. Remove the obsolete `RENDER_API_ORIGIN` variable from Vercel. If the backend host changes, update the first destination in vercel.json and the corresponding deployment test, then redeploy.
 
 The same origin keeps `civic_at` and `civic_rt` first-party. Cookies are host-only, Secure in production, HttpOnly, SameSite=Lax, path /, with a 30-day lifetime when Remember Me is selected at login. A direct browser request from vercel.app to onrender.com is cross-site and can lose those cookies. API calls include credentials. POST requires `X-Civic: 1` and rejects any supplied origin outside the [credentialed CORS allowlist](https://fastapi.tiangolo.com/tutorial/cors/). Keep API responses uncached and preserve Set-Cookie, Cookie, Origin and X-Civic through the proxy. See [cookie attributes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie) and [OWASP guidance on custom headers](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#employing-custom-request-headers-for-ajaxapi).
 

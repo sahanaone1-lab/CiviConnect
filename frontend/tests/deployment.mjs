@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-process.env.RENDER_API_ORIGIN = 'https://civicconnect-test.onrender.com'
-const { config } = await import('../vercel.ts')
+const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
 assert.deepEqual(config.rewrites, [
-  { source: '/api/:path*', destination: 'https://civicconnect-test.onrender.com/api/:path*' },
+  { source: '/api/:path*', destination: 'https://civiconnect-xzhh.onrender.com/api/:path*' },
   { source: '/(.*)', destination: '/index.html' },
 ])
 
@@ -49,6 +49,9 @@ try {
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': target } },
   })
   const base = server.resolvedUrls.local[0]
+  const missing = await fetch(base + 'api/nonexistent-route')
+  assert.equal(missing.status, 404)
+  assert.match(missing.headers.get('content-type'), /application\/json/)
   browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
   const page = await browser.newPage()
   await page.route('**/*', route =>
