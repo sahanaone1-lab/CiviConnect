@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { Bell, Menu } from 'lucide-react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
-import { IssueDetailDialog } from '@/components/feed/IssueDetailDialog'
 import { BrandLogo } from '@/components/layout/BrandLogo'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { RightPanel } from '@/components/layout/RightPanel'
@@ -28,16 +27,7 @@ export function AppLayout({
 }: AppLayoutProps) {
   const { isOpen, setIsOpen, open, close } = useMobileMenu()
   const { pathname } = useLocation()
-  const {
-    staff,
-    unreadCount,
-    selectedIssue,
-    closeIssueDetails,
-    toggleAffected,
-    toggleBookmark,
-    toggleFollow,
-    addComment,
-  } = useCivicFeed()
+  const { staff, unreadCount } = useCivicFeed()
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -129,20 +119,6 @@ export function AppLayout({
 
       {/* Mobile Fixed Bottom Navigation */}
       {!staff && <MobileBottomNav />}
-
-      {/* Shared Issue Detail & Resolution Updates Modal */}
-      <IssueDetailDialog
-        key={selectedIssue?.id}
-        issue={selectedIssue}
-        open={Boolean(selectedIssue)}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) closeIssueDetails()
-        }}
-        onToggleAffected={toggleAffected}
-        onToggleBookmark={toggleBookmark}
-        onToggleFollow={toggleFollow}
-        onAddComment={addComment}
-      />
     </div>
   )
 }

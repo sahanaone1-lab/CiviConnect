@@ -434,7 +434,7 @@ def run() -> None:
                     ).isoformat(),
                 }
             )
-            if (event_type == "submitted" and raw_status == "reported") or event_type == raw_status:
+            if event_type == {"reported": "submitted", "verified": "viewed"}.get(raw_status, raw_status):
                 break
         admin.table("complaint_updates").insert(update_rows).execute()
 

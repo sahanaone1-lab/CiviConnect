@@ -23,8 +23,6 @@ export function UserProfilePage() {
     toggleBookmark,
     toggleFollow,
     incrementShare,
-    addComment,
-    openIssueDetails,
     me,
   } = useCivicFeed()
 
@@ -163,8 +161,6 @@ export function UserProfilePage() {
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onShare={incrementShare}
-            onAddComment={addComment}
-            onOpenDetails={openIssueDetails}
           />
         ))
       )}

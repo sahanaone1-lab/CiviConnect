@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useCallback,
+  useMemo,
   useRef,
   type ReactNode,
 } from 'react'
@@ -14,11 +15,14 @@ import type {
   ActivityNotification,
   AffectedUserEntry,
   CivicIssue,
+  ComplaintHistory,
   NewIssueDraft,
 } from '@/types/issue'
-import { api, readPhoto } from '@/utils/api'
+import { api } from '@/utils/api'
+import { uploadMediaToS3, type UploadedMediaKey } from '@/utils/media'
 import { useLocation } from 'react-router-dom'
 interface State {
+  inboxTopic?: string
   warnings?: string[]
   hasMore: boolean
   offset?: number
@@ -96,7 +100,6 @@ function useSession() {
       : feed
   const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [selected, setSelected] = useState('')
   const channel = useRef<BroadcastChannel | null>(null)
   const sequence = useRef(0)
   const more = useRef<Promise<void> | null>(null)
@@ -270,12 +273,61 @@ function useSession() {
   }
   const act = (id: string, kind: string, text?: string) =>
     mutate('reports/' + id, { kind, text })
-  const issues = state?.issues ?? []
+  const topic = state?.inboxTopic
+  useEffect(()=>{
+    if(!topic) return
+    let disposed=false
+    let cleanup=()=>{}
+    let timer:number
+    void import('@/lib/supabase').then(({supabase})=>{
+      if(!supabase || disposed) return
+      const channel=supabase.channel(topic).on('broadcast',{event:'refresh'},()=>{
+        clearTimeout(timer)
+        timer=window.setTimeout(()=>void refresh().catch(()=>setPageError(true)),200)
+      }).subscribe()
+      cleanup=()=>{void supabase.removeChannel(channel)}
+    })
+    return ()=>{disposed=true;clearTimeout(timer);cleanup()}
+  },[topic,refresh])
+  const [changes,patchComments]=useState<Record<string,CivicIssue['comments']>>({})
+  function withComments(i:CivicIssue){
+    const edits=changes[state!.me.id+i.id]
+    if(!edits) return i
+    const merged=new Map(i.comments.map(c=>[c.id,c]))
+    for(const c of edits) if(c.deleted || !merged.has(c.id)) merged.set(c.id,c)
+    return {...i,comments:[...merged.values()]}
+  }
+  const issues=(state?.issues??[]).map(withComments)
+  function changeComment(id:string,remove:string,comment?:CivicIssue['comments'][number]){
+    const key=state!.me.id+id
+    patchComments(old=>({...old,[key]:[...(old[key]??[]).filter(c=>c.id!==remove),...(comment?[comment]:[])]}))
+  }
+  // Keep expanded histories across routes, isolated to the current session.
+  const progressCache = useMemo(
+    () => new Map<string, Promise<ComplaintHistory>>(),
+    [state?.me.id, state?.staff],
+  )
+  const loadProgress = useCallback(
+    (id: string, key: string, version: string) => {
+      const cached = progressCache.get(key)
+      if (cached) return cached
+      const request = api<ComplaintHistory>(
+        'reports/' + id + '/progress?v=' + encodeURIComponent(version),
+      )
+      progressCache.set(key, request)
+      if (progressCache.size > 80)
+        progressCache.delete(progressCache.keys().next().value!)
+      request.catch(() => progressCache.delete(key))
+      return request
+    },
+    [progressCache],
+  )
   const notifications = state?.notifications ?? []
   return {
     ready: state !== undefined,
     hasMore: state?.hasMore,
     loadMore,
+    loadProgress,
     pageError,
     retryPage: () => setPageError(false),
     revision,
@@ -297,28 +349,37 @@ function useSession() {
     bookmarkedCount: issues.filter((i) => i.isBookmarked).length,
     searchQuery,
     setSearchQuery,
-    selectedIssue: issues.find((i) => i.id === selected) ?? null,
-    openIssueDetails: (i: CivicIssue) => setSelected(i.id),
-    closeIssueDetails: () => setSelected(''),
     toggleAffected: (id: string) => act(id, 'affected'),
     toggleFollow: (id: string) => act(id, 'follow'),
     toggleBookmark: (id: string) => act(id, 'bookmark'),
     incrementShare: (id: string) => act(id, 'share'),
-    addComment: (id: string, text: string) => act(id, 'comment', text),
+    withComments,changeComment, communicationReady: !!topic,
     toggleFollowUser: (handle: string) => mutate('follow/' + handle),
     markAllNotificationsRead: () => mutate('read'),
     async addIssue(draft: NewIssueDraft) {
-      const images = await Promise.all(
-        (draft.images ?? []).map(async (i) =>
-          readPhoto(await (await fetch(i.url)).blob()),
-        ),
-      )
+      const files = draft.files ?? []
+      const s3Keys: UploadedMediaKey[] = []
+      if (files.length > 0) {
+        for (let idx = 0; idx < files.length; idx++) {
+          const uploaded = await uploadMediaToS3(
+            files[idx],
+            'complaint',
+            undefined,
+            draft.images?.[idx]?.alt,
+          )
+          s3Keys.push(uploaded)
+        }
+      } else {
+        for (const i of draft.images ?? []) {
+          const blob = await (await fetch(i.url)).blob()
+          s3Keys.push(await uploadMediaToS3(blob, 'complaint', undefined, i.alt))
+        }
+      }
+      const { files: _ignored, ...rest } = draft
+      void _ignored
       const ticket = await api<{ ticketCode: string; demo?: DemoCase }>(
         'reports',
-        {
-          ...draft,
-          images,
-        },
+        { ...rest, images: [], imageKeys: s3Keys },
       )
       channel.current?.postMessage('refresh')
       await refresh().catch(() => setError('Saved. Refresh to see the report.'))
@@ -368,7 +429,7 @@ export function useCivicFeed() {
 }
 
 export function useComplaint(id: string | undefined) {
-  const { issues, hasMore, revision } = useCivicFeed()
+  const { issues, hasMore, revision, withComments } = useCivicFeed()
   const known = issues.find((i) => i.id === id)
   const [extra, setExtra] = useState<{
     id: string
@@ -391,7 +452,7 @@ export function useComplaint(id: string | undefined) {
     }
   }, [known, id, hasMore, revision, retry])
   const result = hasMore && extra?.id === id ? extra : undefined
-  const issue = known ?? result?.issue
+  const issue = known ?? (result?.issue && withComments(result.issue))
   const notice =
     !issue && hasMore ? (
       result?.error ? (

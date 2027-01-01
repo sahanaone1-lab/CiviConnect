@@ -63,6 +63,32 @@ DEMO_USERS = [
 ]
 
 
+def attach_demo_photo(admin, complaint_id: str) -> None:
+    report = (
+        admin.table("complaints")
+        .select("user_id,image_url,complaint_images(id)")
+        .eq("id", complaint_id)
+        .eq("is_demo", True)
+        .eq("title", "Demo pothole near central civic bus stop")
+        .single().execute().data
+    )
+    if report["image_url"] or report["complaint_images"]:
+        return
+    asset = Path(__file__).resolve().parents[2] / "frontend/src/assets/pothole-mg-road.jpg"
+    path = f"complaints/{complaint_id}/demo-pothole.jpg"
+    bucket = admin.storage.from_(get_config().complaint_bucket)
+    if not bucket.exists(path):
+        bucket.upload(path, asset.read_bytes(), file_options={"content-type": "image/jpeg"})
+    admin.table("complaint_images").insert({
+        "complaint_id": complaint_id,
+        "uploaded_by": report["user_id"],
+        "image_kind": "evidence",
+        "storage_path": path,
+        "alt_text": "Demo illustration of a road pothole marked with traffic cones",
+    }).execute()
+    admin.table("complaints").update({"image_url": path}).eq("id", complaint_id).is_("image_url", "null").execute()
+
+
 def seed() -> None:
     cfg = get_config()
     if not cfg.has_service_role:
@@ -191,6 +217,8 @@ def seed() -> None:
             )
             num = inserted.data[0]["complaint_number"]
             print(f"[created] Demo complaint {num}")
+        row = existing_c.data if existing_c and existing_c.data else inserted.data[0]
+        attach_demo_photo(admin, row["id"])
 
     if generated_lines:
         mode = "a" if creds_path.exists() else "w"

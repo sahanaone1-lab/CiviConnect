@@ -15,8 +15,6 @@ export function MyComplaintsPage() {
     toggleBookmark,
     toggleFollow,
     incrementShare,
-    addComment,
-    openIssueDetails,
   } = useCivicFeed()
 
   const [tab, setTab] = useState<StatusTab>('all')
@@ -104,8 +102,6 @@ export function MyComplaintsPage() {
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onShare={incrementShare}
-            onAddComment={addComment}
-            onOpenDetails={openIssueDetails}
           />
         ))
       )}

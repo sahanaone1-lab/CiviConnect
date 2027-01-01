@@ -125,7 +125,6 @@ export function MunicipalDashboardPage() {
     toggleBookmark,
     toggleFollow,
     incrementShare,
-    addComment,
   } = useCivicFeed()
   const [view, setView] = useState('All Complaints')
   useEffect(() => {
@@ -176,7 +175,6 @@ export function MunicipalDashboardPage() {
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onShare={incrementShare}
-            onAddComment={addComment}
             onOpenDetails={(issue) =>
               window.open(detail(issue), '_blank', 'noopener,noreferrer')
             }

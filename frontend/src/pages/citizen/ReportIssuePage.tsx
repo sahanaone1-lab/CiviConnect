@@ -32,6 +32,7 @@ const REPORT_CATEGORIES: Array<{ label: string; value: IssueCategory }> = [
 
 interface UploadedPhoto extends IssueImage {
   sizeLabel: string
+  file: File
 }
 
 interface FormErrors {
@@ -47,7 +48,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export function ReportIssuePage() {
-  const { addIssue, issues, openIssueDetails } = useCivicFeed()
+  const { addIssue, issues } = useCivicFeed()
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -90,6 +91,7 @@ export function ReportIssuePage() {
         url: URL.createObjectURL(file),
         alt: file.name,
         sizeLabel: formatFileSize(file.size),
+        file,
       })
     }
 
@@ -151,6 +153,7 @@ export function ReportIssuePage() {
         category,
         locality: locality.trim(),
         images: photos.map(({ url, alt }) => ({ url, alt })),
+        files: photos.map((p) => p.file),
       })
 
       photos.forEach((p) => URL.revokeObjectURL(p.url))
@@ -218,16 +221,12 @@ export function ReportIssuePage() {
                     {submitted?.demo && (
                       <span className="block mt-2">
                         Demo AI classification · {submitted.demo.detection} ·
-                        Assigned to {submitted.department} in simulation.{' '}
-                        <button
-                          type="button"
-                          className="underline"
-                          onClick={() => openIssueDetails(submitted)}
-                        >
-                          Track complaint
-                        </button>
+                        Assigned to {submitted.department} in simulation.
                       </span>
-                    )}
+                    )}{' '}
+                    <Link className="underline" to="/my-complaints">
+                      Track complaint
+                    </Link>
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

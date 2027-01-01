@@ -1,3 +1,5 @@
+import { Comments } from '@/components/feed/Comments'
+import { PrivateChat,DeletedComments } from '@/components/feed/PrivateChat'
 import { ComplaintPhoto } from '@/components/feed/ComplaintPhoto'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -5,6 +7,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { useComplaint, useCivicFeed } from '@/hooks/useCivicFeed'
+import { uploadMediaToS3, type UploadedMediaKey } from '@/utils/media'
 import { readPhoto } from '@/utils/api'
 import type { CivicIssue } from '@/types/issue'
 import {
@@ -22,6 +25,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
   const a = authority!
   const [text, write] = useState('')
   const [images, preview] = useState<string[]>([])
+  const [imageFiles, setImageFiles] = useState<File[]>([])
   const [busy, working] = useState(false)
   const [priority, choose] = useState(i.rank!.band)
   const [department, route] = useState(i.department)
@@ -41,12 +45,27 @@ function Work({ issue: i }: { issue: CivicIssue }) {
     working(true)
     setMessage('')
     const supervisor = kind === 'assign' || kind === 'priority'
+    let resolutionKeys: UploadedMediaKey[] = []
+    if (confirmed && imageFiles.length > 0) {
+      try {
+        for (const f of imageFiles) {
+          resolutionKeys.push(
+            await uploadMediaToS3(f, 'resolution', i.id, 'Resolution photograph'),
+          )
+        }
+      } catch (err) {
+        working(false)
+        setError(err instanceof Error ? err.message : 'Could not upload resolution photograph to S3.')
+        return
+      }
+    }
     const ok = await mutate('reports/' + i.id, {
       kind,
       status,
       text: supervisor ? reason : text,
       confirmed,
-      images: confirmed ? images : [],
+      images: [],
+      resolutionKeys: confirmed ? resolutionKeys : [],
       priority,
       department,
       officer: officer || null,
@@ -54,7 +73,11 @@ function Work({ issue: i }: { issue: CivicIssue }) {
     working(false)
     if (ok) {
       if (supervisor) explain('')
-      else write('')
+      else {
+        write('')
+        preview([])
+        setImageFiles([])
+      }
       setMessage('Update saved.')
     }
   }
@@ -116,6 +139,7 @@ function Work({ issue: i }: { issue: CivicIssue }) {
                   }
                   working(true)
                   try {
+                    setImageFiles(files)
                     preview(await Promise.all(files.map(readPhoto)))
                   } catch {
                     setError('Unable to read the selected files.')
@@ -284,12 +308,15 @@ export function ComplaintDetail() {
               affected
             </p>
             <p className="whitespace-pre-wrap">{i.description}</p>
+            {!i.images?.length && (
+              <p className="bg-muted p-4 text-sm">No photo attached</p>
+            )}
             {i.images?.map((img) => (
               <a {...tab} className="block" key={img.url} href={img.url}>
                 <ComplaintPhoto
                   src={img.url}
                   alt={img.alt}
-                  className="w-full max-h-96 rounded-xl object-contain bg-muted"
+                  className="w-full max-h-96 object-contain bg-muted"
                 />
               </a>
             ))}
@@ -379,7 +406,7 @@ export function ComplaintDetail() {
                   <p className="whitespace-pre-wrap mt-1">{u.detail}</p>
                   {u.completion && (
                     <ComplaintPhoto
-                      className="w-full object-contain rounded-xl mt-2"
+                      className="w-full object-contain mt-2"
                       src={u.completion}
                       alt="Resolution photograph"
                     />
@@ -388,20 +415,11 @@ export function ComplaintDetail() {
               ))}
             </ol>
           </Card>
-          {i.comments.length > 0 && (
-            <Card className="p-5 space-y-3 text-sm">
-              <h2 className="font-bold">Citizen comments</h2>
-              {i.comments.map((c) => (
-                <p key={c.id}>
-                  <b>
-                    {c.authorName} · {c.timeAgo}
-                  </b>
-                  <br />
-                  {c.text}
-                </p>
-              ))}
-            </Card>
-          )}
+          <Card className="p-5">
+            <PrivateChat key={i.id} issue={i}/>
+            <Comments key={i.id} issue={i}/>
+            <DeletedComments key={i.id} issue={i}/>
+          </Card>
         </div>
       </div>
     </article>

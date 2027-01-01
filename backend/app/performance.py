@@ -6,9 +6,10 @@ from datetime import datetime
 from io import BytesIO
 from threading import Lock
 from time import monotonic
+from urllib.parse import unquote, urlsplit
 from PIL import Image, ImageOps
 from fastapi import HTTPException
-from .core.supabase_client import get_supabase_admin_client
+from .core.supabase_client import get_config, get_supabase_admin_client
 
 reads = ThreadPoolExecutor(max_workers=10, thread_name_prefix="feed")
 
@@ -38,6 +39,11 @@ class Cache:
             while self.used > self.capacity:
                 self.used -= self.size(self.items.popitem(last=False)[1])
 
+    def delete(self, key):
+        with self.lock:
+            if key in self.items:
+                self.used -= self.size(self.items.pop(key)[1])
+
     def clear(self):
         with self.lock:
             self.items.clear()
@@ -45,7 +51,8 @@ class Cache:
 
 
 paths = Cache(8000, 45)
-sessions = Cache(256, 15)
+sessions = Cache(256, 60)
+complaint_meta = Cache(1000, 60)
 lookup = Cache(8, 120)
 profiles = Cache(1, 30)
 blobs = Cache(48 * 1024 * 1024, 900, len)
@@ -70,17 +77,41 @@ def reference(table, columns):
 
 
 def public_profiles():
-    profiles_query = "id,username,full_name,ward_id,role,department_id,is_demo,bio,locality,created_at,profile_image,followers:user_follows!user_follows_following_id_fkey(count),following:user_follows!user_follows_follower_id_fkey(count)"
+    s3_query = "id,username,full_name,ward_id,role,department_id,is_demo,bio,locality,created_at,profile_image,profile_image_provider,profile_image_key,profile_thumbnail_key,profile_image_version,followers:user_follows!user_follows_following_id_fkey(count),following:user_follows!user_follows_follower_id_fkey(count)"
     data = profiles.get("all")
     if data is None:
         data = rows(
-            lambda: get_supabase_admin_client().table("public_profiles").select(profiles_query).order("id")
+            lambda: get_supabase_admin_client().table("public_profiles").select(s3_query).order("id")
         )
         profiles.put("all", data)
     return data
 
 
+def object_path(bucket, reference):
+    """Accept legacy project URLs without using their expiring token or fetching external URLs."""
+    try:
+        parsed = urlsplit(reference.strip())
+    except ValueError as exc:
+        raise HTTPException(404, "Photo not found.") from exc
+    path = parsed.path.lstrip("/")
+    if parsed.netloc and parsed.hostname != get_config().host:
+        raise HTTPException(404, "Photo not found.")
+    if path.startswith("storage/v1/object/"):
+        parts = path.split("/", 5)
+        if len(parts) != 6 or parts[3] not in ("public", "sign", "authenticated") or parts[4] != bucket:
+            raise HTTPException(404, "Photo not found.")
+        path = unquote(parts[5])
+    elif parsed.scheme or parsed.netloc:
+        raise HTTPException(404, "Photo not found.")
+    else:
+        path = path.removeprefix(bucket + "/")
+    if not path or "\\" in path or any(p in (".", "..", "") for p in path.split("/")):
+        raise HTTPException(404, "Photo not found.")
+    return path
+
+
 def media(bucket, path, width):
+    path = object_path(bucket, path)
     key = (bucket, path, width)
     with locks[hash((bucket, path)) % len(locks)]:
         output = blobs.get(key)

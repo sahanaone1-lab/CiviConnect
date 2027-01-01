@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useCivicFeed } from '@/hooks/useCivicFeed'
-import { readPhoto } from '@/utils/api'
+import { uploadMediaToS3 } from '@/utils/media'
 export function SettingsPage() {
   const { me, mutate } = useCivicFeed()
   const [message, set] = useState('')
@@ -11,14 +11,22 @@ export function SettingsPage() {
     if (file.size > 5242880) return set('Choose a photo up to 5 MB.')
     set('Saving…')
     try {
+      let avatarKey: string | undefined
+      let avatarThumbnailKey: string | undefined
+      if (file.size) {
+        const uploaded = await uploadMediaToS3(file, 'profile')
+        avatarKey = uploaded.objectKey
+        avatarThumbnailKey = uploaded.thumbnailKey ?? undefined
+      }
       const saved = await mutate('profile', {
         bio: data.get('bio'),
         locality: data.get('locality'),
-        avatar: file.size ? await readPhoto(file) : undefined,
+        avatarKey,
+        avatarThumbnailKey,
       })
       set(saved ? 'Profile saved.' : 'Could not save changes.')
-    } catch {
-      set('Could not read this image.')
+    } catch (err) {
+      set(err instanceof Error ? err.message : 'Could not upload profile photo.')
     }
   }
   return (

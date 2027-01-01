@@ -23,8 +23,6 @@ export function NotificationsPage() {
     notifications,
     mutate,
     unreadCount,
-    issues,
-    openIssueDetails,
     markAllNotificationsRead,
   } = useCivicFeed()
 
@@ -60,20 +58,12 @@ export function NotificationsPage() {
       <div className="divide-y divide-border">
         {notifications.map((item) => {
           const { icon: Icon, className } = ICON_MAP[item.type]
-          const linkedIssue = item.issueId
-            ? issues.find((i) => i.id === item.issueId)
-            : undefined
-
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => {
-                if (linkedIssue)
-                  staff
-                    ? navigate('/municipal/complaints/' + linkedIssue.id)
-                    : openIssueDetails(linkedIssue)
-                else if (item.issueId)
+                if (item.issueId)
                   navigate(
                     (staff ? '/municipal/complaints/' : '/complaints/') +
                       item.issueId,

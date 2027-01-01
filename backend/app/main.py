@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from httpx import RequestError
 from postgrest.exceptions import APIError
 from .api import router
+from . import communication, media  # noqa: F401
 from .api_supabase import router as supabase_router
 
 app = FastAPI(

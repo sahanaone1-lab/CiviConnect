@@ -81,13 +81,14 @@ export function Ticket({ issue: i }: { issue: CivicIssue }) {
       className="block min-w-0 overflow-hidden rounded-xl border bg-card shadow-card transition hover:-translate-y-0.5 hover:shadow-md [overflow-wrap:anywhere]"
     >
       <div className="flex h-40 bg-muted">
-        {[i.imageUrl, done(i) && after].map(
+        {[i.imageUrl ?? '', done(i) && after].map(
           (src, n) =>
-            src && (
+            typeof src === 'string' && (
               <ComplaintPhoto
                 variant="card"
                 key={n}
                 src={src}
+                thumbnailSrc={n === 0 ? i.thumbnailUrl : undefined}
                 alt={n ? 'After repair' : i.title}
                 loading="lazy"
                 className="flex-1 min-w-0 h-full object-cover"

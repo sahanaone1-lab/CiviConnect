@@ -1,6 +1,6 @@
-import { useLocation, useNavigate, useParams, Link } from 'react-router-dom'
+import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
-import { IssueDetailDialog } from '@/components/feed/IssueDetailDialog'
+import { IssuePostCard } from '@/components/feed/IssuePostCard'
 import { useCivicFeed, useComplaint } from '@/hooks/useCivicFeed'
 
 export function CitizenComplaintPage() {
@@ -10,11 +10,8 @@ export function CitizenComplaintPage() {
     toggleAffected,
     toggleBookmark,
     toggleFollow,
-    addComment,
-    closeIssueDetails,
+    incrementShare,
   } = useCivicFeed()
-  const navigate = useNavigate()
-  const location = useLocation()
   if (notice) return notice
   if (!issue)
     return (
@@ -28,27 +25,21 @@ export function CitizenComplaintPage() {
   return (
     <>
       <header className="border-b px-5 py-4">
-        <button
-          type="button"
+        <Link
+          to="/dashboard"
           className="inline-flex items-center gap-2 font-semibold"
-          onClick={() =>
-            location.state?.fromHome ? navigate(-1) : navigate('/dashboard')
-          }
         >
           <ArrowLeft size={18} />
           Back to feed
-        </button>
+        </Link>
       </header>
-      <IssueDetailDialog
-        page
+      <IssuePostCard
         key={id}
         issue={issue}
-        open
-        onOpenChange={closeIssueDetails}
+        onShare={incrementShare}
         onToggleAffected={toggleAffected}
         onToggleBookmark={toggleBookmark}
         onToggleFollow={toggleFollow}
-        onAddComment={addComment}
       />
     </>
   )

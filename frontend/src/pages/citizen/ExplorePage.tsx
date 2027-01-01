@@ -30,27 +30,21 @@ const PRIORITIES: Array<'all' | IssuePriority> = [
 export function ExplorePage() {
   const {
     issues,
-    hasMore,
     searchQuery,
     setSearchQuery,
     toggleAffected,
     toggleBookmark,
     toggleFollow,
     incrementShare,
-    addComment,
-    openIssueDetails,
   } = useCivicFeed()
 
   const [params, setParams] = useSearchParams()
   useEffect(() => {
     const ticket = params.get('issue')
     if (!ticket) return
-    const item = issues.find((i) => i.ticketCode === ticket)
-    if (!item && hasMore) return
-    if (item) openIssueDetails(item)
-    else setSearchQuery(ticket)
+    setSearchQuery(ticket)
     setParams({}, { replace: true })
-  }, [params, issues, hasMore])
+  }, [params, setParams, setSearchQuery])
   const [category, setCategory] = useState<'All' | IssueCategory>('All')
   const [priority, setPriority] = useState<'all' | IssuePriority>('all')
   const [sortBy, setSortBy] = useState<'affected' | 'newest'>('affected')
@@ -261,8 +255,6 @@ export function ExplorePage() {
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onShare={incrementShare}
-            onAddComment={addComment}
-            onOpenDetails={openIssueDetails}
           />
         ))
       )}

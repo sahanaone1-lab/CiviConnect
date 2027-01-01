@@ -1,26 +1,31 @@
 import { ComplaintPhoto } from './ComplaintPhoto'
 import { ImageOff } from 'lucide-react'
 import { cn } from '@/utils/cn'
+import { canonicalImageKey } from '@/utils/media'
 import type { IssueImage } from '@/types/issue'
 
 interface IssueImageGalleryProps {
   images?: IssueImage[]
   fallbackUrl?: string
+  fallbackThumbnailUrl?: string
   fallbackAlt?: string
   categoryLabel?: string
   onClick?: () => void
   className?: string
   compact?: boolean
   original?: boolean
+  priority?: boolean
 }
 
 function ImageTile({
   image,
   original,
+  priority,
   className,
   overlayCount,
 }: {
   original: boolean
+  priority?: boolean
   image: IssueImage
   className?: string
   overlayCount?: number
@@ -34,7 +39,9 @@ function ImageTile({
     >
       <ComplaintPhoto
         variant={original ? 'original' : 'feed'}
+        priority={priority}
         src={image.url}
+        thumbnailSrc={image.thumbnailUrl}
         alt={image.alt}
         className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.015]"
       />
@@ -54,30 +61,40 @@ function ImageTile({
 export function IssueImageGallery({
   images,
   fallbackUrl,
+  fallbackThumbnailUrl,
   fallbackAlt,
   categoryLabel,
   onClick,
   className,
   compact = false,
   original = false,
+  priority = false,
 }: IssueImageGalleryProps) {
-  const resolved: IssueImage[] =
+  const rawImages: IssueImage[] =
     images && images.length > 0
       ? images
       : fallbackUrl
         ? [
             {
               url: fallbackUrl,
+              thumbnailUrl: fallbackThumbnailUrl,
               alt: fallbackAlt ?? categoryLabel ?? 'Civic issue photo',
             },
           ]
         : []
+  const seenKeys = new Set<string>()
+  const resolved = rawImages.filter((img) => {
+    const key = canonicalImageKey(img.url)
+    if (!key || seenKeys.has(key)) return false
+    seenKeys.add(key)
+    return true
+  })
 
   const content = (() => {
     if (resolved.length === 0) {
       return (
         <div
-          aria-label="Image unavailable"
+          aria-label="No photo attached"
           className={cn(
             'flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-primary via-primary/80 to-accent/25 text-muted-foreground',
             compact ? 'aspect-[16/9]' : 'aspect-[16/8]',
@@ -87,7 +104,7 @@ export function IssueImageGallery({
             <ImageOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <span className="px-3 text-center text-xs font-medium text-muted-foreground">
-            Image unavailable
+            No photo attached
           </span>
         </div>
       )
@@ -98,7 +115,7 @@ export function IssueImageGallery({
         <div
           className={cn('w-full', compact ? 'aspect-[16/10]' : 'aspect-[16/9]')}
         >
-          <ImageTile original={original} image={resolved[0]} />
+          <ImageTile original={original} priority={priority} image={resolved[0]} />
         </div>
       )
     }
@@ -140,7 +157,7 @@ export function IssueImageGallery({
   })()
 
   const wrapperClass = cn(
-    'block w-full overflow-hidden rounded-xl border border-border bg-muted',
+    'block w-full overflow-hidden border border-border bg-muted',
     onClick &&
       'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     className,

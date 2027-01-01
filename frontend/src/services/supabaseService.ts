@@ -277,8 +277,17 @@ export async function getSignedImageUrl(
   expiresInSeconds = 3600,
 ): Promise<string | null> {
   if (!storagePath) return null
-  if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
-    return storagePath
+  if (/^https?:\/\//i.test(storagePath)) {
+    // Refresh legacy Supabase links from the object key, ignoring their old token.
+    try {
+      const url = new URL(storagePath)
+      const prefix = '/storage/v1/object/sign/' + bucket + '/'
+      if (!url.pathname.startsWith(prefix) || url.origin !== new URL(import.meta.env.VITE_SUPABASE_URL ?? '').origin)
+        return storagePath
+      storagePath = decodeURIComponent(url.pathname.slice(prefix.length))
+    } catch {
+      return null
+    }
   }
   const client = requireSupabase()
   const { data, error } = await client.storage
@@ -551,7 +560,11 @@ export function mapComplaintToIssue(params: {
     ticketCode: row.complaint_number,
     authorName: profile?.full_name || 'CivicConnect Resident',
     authorHandle: profile?.username || 'resident',
-    avatar: profile?.profile_image || undefined,
+    avatar: profile?.profile_image
+      ? /^https?:\/\//i.test(profile.profile_image) && !profile.profile_image.includes('/object/sign/')
+        ? profile.profile_image
+        : '/api/image/avatar/' + row.user_id + '?width=128'
+      : undefined,
     ward: ward ? `${ward.ward_number} · ${ward.ward_name}` : '',
     locality: localityParts.join(', ') || ward?.city || 'Demo City',
     timeAgo: relativeTime(row.submitted_at),

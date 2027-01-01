@@ -30,11 +30,12 @@ export function UserAvatar({
   className,
 }: UserAvatarProps) {
   const displayInitials = initials ?? getInitials(name)
-
   const [failed, setFailed] = useState<string>()
+
   if (src && failed !== src)
     return (
       <img
+        key={src}
         loading="lazy"
         decoding="async"
         onError={() => setFailed(src)}

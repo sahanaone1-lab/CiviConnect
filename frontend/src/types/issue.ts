@@ -21,6 +21,7 @@ export type IssueStatus =
 
 export interface IssueImage {
   url: string
+  thumbnailUrl?: string
   alt: string
 }
 
@@ -50,6 +51,10 @@ export interface AffectedUserEntry {
 }
 
 export interface IssueComment {
+  mine?:boolean
+  pending?:boolean
+  deleted?:boolean
+  parentId?:string
   authorHandle?: string
   avatar?: string
   id: string
@@ -89,7 +94,17 @@ export interface ResolutionUpdate {
   timestamp: string
 }
 
+export interface ComplaintHistory {
+  status: IssueStatus
+  department: string | null
+  officer: string | null
+  updates: ResolutionUpdate[]
+}
+
 export interface CivicIssue {
+  chat?:{version?:string;started:boolean;closed:boolean;unread:number}
+  progressVersion?: string
+  latestUpdate?: Pick<ResolutionUpdate, 'label' | 'detail'>
   classification?: Pick<DemoCase, 'detection' | 'department' | 'reason'>
   rank?: {
     band: 'critical' | 'high' | 'low'
@@ -117,6 +132,7 @@ export interface CivicIssue {
   title: string
   description: string
   imageUrl?: string
+  thumbnailUrl?: string
   imageAlt?: string
   images?: IssueImage[]
   affectedCount: number
@@ -137,6 +153,7 @@ export interface NewIssueDraft {
   category: IssueCategory
   locality: string
   images?: IssueImage[]
+  files?: File[]
 }
 
 export interface MunicipalUpdateItem {

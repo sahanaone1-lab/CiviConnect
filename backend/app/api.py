@@ -35,7 +35,7 @@ from .core.supabase_client import (
     auth_client,
     get_supabase_user_client,
 )
-from .services import supabase_service as sb
+from .services import s3_storage as s3, supabase_service as sb
 
 root = Path(__file__).resolve().parents[1]
 data = Path(os.getenv("CIVIC_DATA", root / "data"))
@@ -244,9 +244,9 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
     if not user_id:
         raise HTTPException(401, "Please sign in again.")
 
-    user_client = get_supabase_user_client(access_token)
     profile_res = (
-        user_client.table("users")
+        get_supabase_admin_client()
+        .table("users")
         .select("id,role,department_id,ward_id,full_name,locality,is_active,deleted_at,is_supervisor")
         .eq("id", user_id)
         .maybe_single()
@@ -332,18 +332,6 @@ def _authority_can_access(user: dict[str, Any], complaint: dict[str, Any]) -> bo
         (profile.get("department_id") and complaint.get("department_id") == profile.get("department_id"))
         or (profile.get("ward_id") and complaint.get("ward_id") == profile.get("ward_id"))
     )
-
-
-def _upload_storage(
-    bucket: str, storage_path: str, payload: bytes, content_type: str = "image/jpeg"
-) -> str:
-    admin = get_supabase_admin_client()
-    admin.storage.from_(bucket).upload(
-        storage_path,
-        payload,
-        file_options={"content-type": content_type, "upsert": "false"},
-    )
-    return storage_path
 
 
 class Credentials(BaseModel):
@@ -567,88 +555,73 @@ def image(
     width: int = 0,
     user=Depends(_read_user),
 ):
-    if width not in (0, 128, 480, 960):
-        raise HTTPException(400, "Unsupported image width.")
-    cfg = get_config()
-    key = (_media_scope(user), kind, item)
-    path = perf.paths.get(key)
-    if not path:
-        admin = get_supabase_admin_client()
-        if kind == "avatar":
-            res = (
-                admin.table("public_profiles")
-                .select("profile_image")
-                .eq("id", item)
-                .maybe_single()
-                .execute()
-            )
-            path = res.data["profile_image"] if res and res.data else None
-        else:
-            # A cache miss (deep link, restart or expiry) must recheck visibility.
-            for table, column in [
-                ("complaint_images", "storage_path"),
-                ("complaint_updates", "image_path"),
-                ("complaints", "image_url" if kind == "photo" else "resolution_image_url"),
-            ]:
-                if kind == "photo" and table == "complaint_updates":
-                    continue
-                if table == "complaints":
-                    q = perf.scoped(admin.table(table).select(column), user)
-                else:
-                    q = admin.table(table).select(
-                        column + ",complaints!inner(user_id,is_public,department_id,ward_id,deleted_at)"
-                    )
-                    if table == "complaint_images":
-                        q = q.eq("image_kind", "evidence" if kind == "photo" else "resolution")
-                res = q.eq("id", item).maybe_single().execute()
-                if not res or not res.data:
-                    continue
-                c = res.data.get("complaints")
-                if c and (c["deleted_at"] or not _visible(user, c)):
-                    raise HTTPException(404)
-                path = res.data[column]
-                break
-        if not path:
-            raise HTTPException(404, "Photo not found.")
-        perf.paths.put(key, path)
-    bucket = cfg.resolution_bucket if kind == "completion" else cfg.complaint_bucket
-    blob = perf.media(bucket, path, width)
-    mime = (
-        "image/webp"
-        if width or blob[8:12] == b"WEBP"
-        else ("image/png" if blob.startswith(b"\x89PNG") else "image/jpeg")
+    _ = (kind, item, response, width, user)
+    raise HTTPException(
+        410,
+        "Legacy Supabase Storage image proxy has been removed. All images are served via Amazon S3 & CloudFront.",
     )
-    response.headers["Cache-Control"] = "private, max-age=300"
-    response.headers["Vary"] = "Cookie"
-    response.headers["Content-Type"] = mime
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.status_code = 200
-    response.body = blob
-    response.headers["Content-Length"] = str(len(blob))
-    return response
+
+
+class MediaKey(BaseModel):
+    objectKey: str = Field(max_length=512)
+    thumbnailKey: str | None = Field(default=None, max_length=512)
+    contentType: str = Field(default="image/jpeg", max_length=64)
+    fileSize: int = Field(default=0, ge=0, le=s3.MAX_IMAGE_BYTES)
+    etag: str | None = Field(default=None, max_length=128)
+    alt: str = Field(default="", max_length=200)
 
 
 class Profile(BaseModel):
     bio: str = Field(max_length=240)
     locality: str = Field(max_length=100)
     avatar: str | None = None
+    avatarKey: str | None = Field(default=None, max_length=512)
+    avatarThumbnailKey: str | None = Field(default=None, max_length=512)
 
 
 @router.post("/profile")
 def profile(body: Profile, user=Depends(current)):
-    cfg = get_config()
     updates: dict[str, Any] = {
         "locality": body.locality.strip(),
         "bio": body.bio.strip(),
     }
-    if body.avatar:
-        payload = _photo_bytes(body.avatar)
-        avatar_path = _upload_storage(
-            cfg.complaint_bucket,
-            f"complaints/avatars/{uuid.uuid4()}.jpg",
-            payload,
+    if body.avatarKey or body.avatar:
+        if not s3.is_s3_ready():
+            raise HTTPException(503, "Amazon S3 storage is not configured.")
+    if body.avatarKey:
+        try:
+            key = s3.validate_object_key(body.avatarKey)
+            if not key.startswith(f"profiles/{user['id']}/"):
+                raise ValueError("Invalid avatar scope.")
+            meta = s3.verify_uploaded_object(key)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        updates.update(
+            profile_image=key,
+            profile_image_provider="s3",
+            profile_image_key=key,
+            profile_thumbnail_key=body.avatarThumbnailKey,
+            profile_image_version=(meta.get("etag") or "")[:12] or uuid.uuid4().hex[:12],
         )
-        updates["profile_image"] = avatar_path
+    elif body.avatar:
+        payload = _photo_bytes(body.avatar)
+        key = s3.make_object_key("profile", user["id"], "image/jpeg")
+        try:
+            uploaded = s3.upload_bytes(key, payload, "image/jpeg", cache_control=s3.PUBLIC_CACHE_CONTROL)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, "Could not upload profile photo to Amazon S3.") from exc
+        thumb_key: str | None = None
+        try:
+            thumb_key, _ = s3.ensure_thumbnail(key, raw_bytes=payload)
+        except Exception:  # noqa: BLE001
+            pass
+        updates.update(
+            profile_image=key,
+            profile_image_provider="s3",
+            profile_image_key=key,
+            profile_thumbnail_key=thumb_key,
+            profile_image_version=(uploaded.get("etag") or "")[:12] or uuid.uuid4().hex[:12],
+        )
 
     sb_user = get_supabase_user_client(user["access_token"])
     sb_user.table("users").update(updates).eq("id", user["id"]).execute()
@@ -662,7 +635,8 @@ class Report(BaseModel):
     description: str = Field(max_length=3000)
     locality: str = Field(max_length=150)
     category: str
-    images: list[str] = Field(min_length=1, max_length=4)
+    images: list[str] = Field(default_factory=list, max_length=4)
+    imageKeys: list[MediaKey] = Field(default_factory=list, max_length=4)
 
 
 @router.post("/reports")
@@ -674,35 +648,80 @@ def report(body: Report, user=Depends(current)):
         or body.category not in departments
     ):
         raise HTTPException(400, "Check the title, description, location and category.")
+    if not body.images and not body.imageKeys:
+        raise HTTPException(400, "Upload at least one photograph of the issue.")
 
-    cfg = get_config()
-    processed_images = [_photo_bytes(val) for val in body.images]
-    uploaded_paths = [
-        _upload_storage(cfg.complaint_bucket, f"complaints/{uuid.uuid4()}.jpg", blob)
-        for blob in processed_images
-    ]
-
-    db_category = sb.UI_TO_DB_CATEGORY.get(body.category, "Other civic issues")
-    sb_user = get_supabase_user_client(user["access_token"])
-    try:
-        inserted = (
-            sb_user.table("complaints")
-            .insert(
+    if not s3.is_s3_ready():
+        raise HTTPException(503, "Amazon S3 storage is not configured.")
+    media_records: list[dict[str, Any]] = []
+    if body.imageKeys:
+        for item in body.imageKeys:
+            try:
+                key = s3.validate_object_key(item.objectKey)
+                if not key.startswith(f"complaints/{user['id']}/"):
+                    raise ValueError("Invalid complaint photo scope.")
+                meta = s3.verify_uploaded_object(key)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            media_records.append(
                 {
-                    "user_id": user["id"],
-                    "ward_id": user["profile"].get("ward_id"),
-                    "title": body.title.strip(),
-                    "description": body.description.strip(),
-                    "category": db_category,
-                    "image_url": uploaded_paths[0],
-                    "locality_text": body.locality.strip(),
-                    "priority": "low",
-                    "status": "Submitted",
-                    "is_public": True,
+                    "path": key,
+                    "provider": "s3",
+                    "s3_key": key,
+                    "thumbnail_key": item.thumbnailKey,
+                    "content_type": meta["content_type"],
+                    "file_size": meta["file_size"],
+                    "etag": meta["etag"],
+                    "alt": item.alt or body.title.strip(),
                 }
             )
-            .execute()
-        )
+    else:
+        processed_images = [_photo_bytes(val) for val in body.images]
+        for blob in processed_images:
+            key = s3.make_object_key("complaint", user["id"], "image/jpeg")
+            try:
+                uploaded = s3.upload_bytes(key, blob, "image/jpeg", cache_control=s3.PUBLIC_CACHE_CONTROL)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(502, "Could not upload complaint photograph to Amazon S3.") from exc
+            thumb_key = None
+            try:
+                thumb_key, _ = s3.ensure_thumbnail(key, raw_bytes=blob)
+            except Exception:  # noqa: BLE001
+                pass
+            media_records.append(
+                {
+                    "path": key,
+                    "provider": "s3",
+                    "s3_key": key,
+                    "thumbnail_key": thumb_key,
+                    "content_type": "image/jpeg",
+                    "file_size": len(blob),
+                    "etag": uploaded["etag"],
+                    "alt": body.title.strip(),
+                }
+            )
+
+    uploaded_paths = [m["path"] for m in media_records]
+    has_s3_cols = True
+    db_category = sb.UI_TO_DB_CATEGORY.get(body.category, "Other civic issues")
+    complaint_row: dict[str, Any] = {
+        "user_id": user["id"],
+        "ward_id": user["profile"].get("ward_id"),
+        "title": body.title.strip(),
+        "description": body.description.strip(),
+        "category": db_category,
+        "image_url": uploaded_paths[0],
+        "image_storage_provider": "s3",
+        "image_thumbnail_key": media_records[0].get("thumbnail_key"),
+        "locality_text": body.locality.strip(),
+        "priority": "low",
+        "status": "Submitted",
+        "is_public": True,
+    }
+
+    sb_user = get_supabase_user_client(user["access_token"])
+    try:
+        inserted = sb_user.table("complaints").insert(complaint_row).execute()
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             502, "Could not save your complaint. Check your reports before retrying."
@@ -712,18 +731,40 @@ def report(body: Report, user=Depends(current)):
     cid = complaint["id"]
 
     # Insert all uploaded image records
-    sb_user.table("complaint_images").insert(
-        [
-            {
-                "complaint_id": cid,
-                "storage_path": path,
-                "alt_text": body.title.strip(),
-                "image_kind": "evidence",
-                "uploaded_by": user["id"],
-            }
-            for path in uploaded_paths
-        ]
-    ).execute()
+    image_rows = []
+    for m in media_records:
+        row: dict[str, Any] = {
+            "complaint_id": cid,
+            "storage_path": m["path"],
+            "alt_text": m["alt"],
+            "image_kind": "evidence",
+            "uploaded_by": user["id"],
+        }
+        if has_s3_cols and m["provider"] == "s3":
+            row.update(
+                storage_provider="s3",
+                s3_key=m["s3_key"],
+                thumbnail_key=m.get("thumbnail_key"),
+                content_type=m.get("content_type"),
+                file_size=m.get("file_size"),
+                etag=m.get("etag"),
+            )
+        image_rows.append(row)
+    sb_user.table("complaint_images").insert(image_rows).execute()
+    if any(m["provider"] == "s3" for m in media_records):
+        from . import media as media_mod
+        for m in media_records:
+            if m["provider"] == "s3":
+                media_mod.record_media_asset(
+                    object_key=m["s3_key"],
+                    thumbnail_key=m.get("thumbnail_key"),
+                    category="complaint",
+                    content_type=m.get("content_type") or "image/jpeg",
+                    file_size=m.get("file_size") or 0,
+                    user_id=user["id"],
+                    complaint_id=cid,
+                    etag=m.get("etag"),
+                )
 
     # Server-side rule-based triage & department assignment (privileged backend op)
     admin = get_supabase_admin_client()
@@ -839,6 +880,7 @@ def read_one(event: str, user=Depends(current)):
 
 class Action(BaseModel):
     images: list[str] = Field(default_factory=list, max_length=4)
+    resolutionKeys: list[MediaKey] = Field(default_factory=list, max_length=4)
     confirmed: bool = False
     department: str = Field(default="", max_length=100)
     officer: str | int | None = None
@@ -866,7 +908,7 @@ def action(rid: str, body: Action, user=Depends(current)):
     uid, kind = user["id"], body.kind
     if kind in ("status", "remark", "assign", "priority") and not user["staff"]:
         raise HTTPException(403, "Authority access required.")
-    if body.images and (kind != "status" or body.status != "awaiting"):
+    if (body.images or body.resolutionKeys) and (kind != "status" or body.status != "awaiting"):
         raise HTTPException(400, "Attach images only when resolving work.")
 
     admin = get_supabase_admin_client()
@@ -913,7 +955,7 @@ def action(rid: str, body: Action, user=Depends(current)):
                     "complaint_id": rid,
                     "type": "comment",
                     "title": f"{complaint['complaint_number']} · {complaint['title']}",
-                    "description": f"{user['profile']['full_name']} · {text}",
+                    "description": "A new comment was posted on your complaint.",
                 }
             ).execute()
         return {"ok": True}
@@ -1003,6 +1045,17 @@ def action(rid: str, body: Action, user=Depends(current)):
                 admin.table("notifications").insert(alerts).execute()
         return {"ok": True}
 
+    def notify_reporter(description):
+        admin.table("notifications").insert(
+            {
+                "type": "status",
+                "user_id": complaint["user_id"],
+                "complaint_id": rid,
+                "title": f"{complaint['complaint_number']} · {complaint['title']}",
+                "description": description,
+            }
+        ).execute()
+
     # Authority actions
     if kind == "remark":
         if not text:
@@ -1010,6 +1063,7 @@ def action(rid: str, body: Action, user=Depends(current)):
         admin.table("complaint_updates").insert(
             {"complaint_id": rid, "actor_id": uid, "event_type": "remark", "detail": text}
         ).execute()
+        notify_reporter("Authority remark · " + text)
         return {"ok": True}
 
     if kind == "priority":
@@ -1019,6 +1073,7 @@ def action(rid: str, body: Action, user=Depends(current)):
             raise HTTPException(400, "Give a reason for the change.")
         new_p = body.priority if body.priority in ("critical", "high", "low") else "high"
         admin.table("complaints").update({"priority": new_p}).eq("id", rid).execute()
+        perf.complaint_meta.delete(str(rid))
         admin.table("complaint_updates").insert(
             {
                 "complaint_id": rid,
@@ -1027,6 +1082,7 @@ def action(rid: str, body: Action, user=Depends(current)):
                 "detail": f"{complaint['priority']} → {new_p} · {text}",
             }
         ).execute()
+        notify_reporter(f"Priority changed to {new_p} · {text}")
         return {"ok": True}
 
     if kind == "assign":
@@ -1067,6 +1123,7 @@ def action(rid: str, body: Action, user=Depends(current)):
             ):
                 raise HTTPException(400, "Choose an officer from this department.")
         admin.table("complaints").update(patch).eq("id", rid).execute()
+        perf.complaint_meta.delete(str(rid))
         perf.paths.clear()
         admin.table("complaint_updates").insert(
             {
@@ -1076,6 +1133,7 @@ def action(rid: str, body: Action, user=Depends(current)):
                 "detail": f"{body.department} · {text}",
             }
         ).execute()
+        notify_reporter(f"Assigned to {body.department} · {text}")
         return {"ok": True}
 
     if kind == "status":
@@ -1091,40 +1149,105 @@ def action(rid: str, body: Action, user=Depends(current)):
         if not db_next:
             raise HTTPException(400, "Invalid status.")
         if db_next == "Awaiting Citizen Confirmation":
-            if not text or not body.images or not body.confirmed:
+            if not text or not (body.images or body.resolutionKeys) or not body.confirmed:
                 raise HTTPException(400, "Confirm the resolution with remarks and a photograph.")
+            if not s3.is_s3_ready():
+                raise HTTPException(503, "Amazon S3 storage is not configured.")
             uploaded_res_paths = []
-            for img_val in body.images:
-                blob = _photo_bytes(img_val)
-                path = _upload_storage(cfg.resolution_bucket, f"resolutions/{rid}/{uuid.uuid4()}.jpg", blob)
+            res_media: list[dict[str, Any]] = []
+            has_s3_cols = True
+            if body.resolutionKeys:
+                for item in body.resolutionKeys:
+                    try:
+                        key = s3.validate_object_key(item.objectKey)
+                        if not key.startswith(f"resolutions/{rid}/"):
+                            raise ValueError("Invalid resolution photo scope.")
+                        meta = s3.verify_uploaded_object(key)
+                    except ValueError as exc:
+                        raise HTTPException(400, str(exc)) from exc
+                    res_media.append(
+                        {
+                            "path": key,
+                            "provider": "s3",
+                            "s3_key": key,
+                            "thumbnail_key": item.thumbnailKey,
+                            "content_type": meta["content_type"],
+                            "file_size": meta["file_size"],
+                            "etag": meta["etag"],
+                        }
+                    )
+            else:
+                for img_val in body.images:
+                    blob = _photo_bytes(img_val)
+                    key = s3.make_object_key("resolution", str(rid), "image/jpeg")
+                    try:
+                        uploaded = s3.upload_bytes(key, blob, "image/jpeg", cache_control=s3.PUBLIC_CACHE_CONTROL)
+                    except Exception as exc:  # noqa: BLE001
+                        raise HTTPException(502, "Could not upload resolution photograph to Amazon S3.") from exc
+                    thumb_key = None
+                    try:
+                        thumb_key, _ = s3.ensure_thumbnail(key, raw_bytes=blob)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    res_media.append(
+                        {
+                            "path": key,
+                            "provider": "s3",
+                            "s3_key": key,
+                            "thumbnail_key": thumb_key,
+                            "content_type": "image/jpeg",
+                            "file_size": len(blob),
+                            "etag": uploaded["etag"],
+                        }
+                    )
+
+            for m in res_media:
+                path = m["path"]
                 uploaded_res_paths.append(path)
-                admin.table("complaint_images").insert(
-                    {
-                        "complaint_id": rid,
-                        "storage_path": path,
-                        "alt_text": "Resolution photograph",
-                        "image_kind": "resolution",
-                        "uploaded_by": uid,
-                    }
-                ).execute()
-                admin.table("complaint_updates").insert(
-                    {
-                        "complaint_id": rid,
-                        "actor_id": uid,
-                        "event_type": "photo",
-                        "detail": "Resolution photograph uploaded",
-                        "image_path": path,
-                    }
-                ).execute()
-            admin.table("complaints").update(
-                {
-                    "status": db_next,
-                    "resolution_notes": text,
-                    "resolution_image_url": uploaded_res_paths[-1],
+                img_row: dict[str, Any] = {
+                    "complaint_id": rid,
+                    "storage_path": path,
+                    "alt_text": "Resolution photograph",
+                    "image_kind": "resolution",
+                    "uploaded_by": uid,
                 }
-            ).eq("id", rid).execute()
+                upd_row: dict[str, Any] = {
+                    "complaint_id": rid,
+                    "actor_id": uid,
+                    "event_type": "photo",
+                    "detail": "Resolution photograph uploaded",
+                    "image_path": path,
+                }
+                if has_s3_cols and m["provider"] == "s3":
+                    img_row.update(
+                        storage_provider="s3",
+                        s3_key=m["s3_key"],
+                        thumbnail_key=m.get("thumbnail_key"),
+                        content_type=m.get("content_type"),
+                        file_size=m.get("file_size"),
+                        etag=m.get("etag"),
+                    )
+                    upd_row.update(
+                        image_provider="s3",
+                        image_s3_key=m["s3_key"],
+                        image_thumbnail_key=m.get("thumbnail_key"),
+                    )
+                admin.table("complaint_images").insert(img_row).execute()
+                admin.table("complaint_updates").insert(upd_row).execute()
+            comp_patch: dict[str, Any] = {
+                "status": db_next,
+                "resolution_notes": text,
+                "resolution_image_url": uploaded_res_paths[-1],
+            }
+            if has_s3_cols and res_media[-1]["provider"] == "s3":
+                comp_patch["resolution_image_provider"] = "s3"
+                comp_patch["resolution_thumbnail_key"] = res_media[-1].get("thumbnail_key")
+            admin.table("complaints").update(comp_patch).eq("id", rid).execute()
             admin.table("complaint_updates").insert(
-                {"complaint_id": rid, "actor_id": uid, "event_type": "completed", "detail": text}
+                [
+                    {"complaint_id": rid, "actor_id": uid, "event_type": "completed", "detail": text},
+                    {"complaint_id": rid, "actor_id": uid, "event_type": "awaiting", "detail": ""},
+                ]
             ).execute()
         else:
             admin.table("complaints").update({"status": db_next}).eq("id", rid).execute()
@@ -1137,15 +1260,7 @@ def action(rid: str, body: Action, user=Depends(current)):
                     "detail": text or f"Status updated to {db_next}",
                 }
             ).execute()
-        admin.table("notifications").insert(
-            {
-                "type": "status",
-                "user_id": complaint["user_id"],
-                "complaint_id": rid,
-                "title": f"{complaint['complaint_number']} · {complaint['title']}",
-                "description": db_next + " · " + (text or "Work status updated"),
-            }
-        ).execute()
+        notify_reporter(db_next + " · " + (text or "Work status updated"))
         return {"ok": True}
 
     raise HTTPException(400, "Unsupported action.")
@@ -1155,6 +1270,181 @@ def _visible(user, c):
     if user["staff"]:
         return _authority_can_access(user, c)
     return c.get("is_public") or c["user_id"] == user["id"]
+
+
+def _photo_key(kind, reference):
+    if not reference:
+        return None
+    cfg = get_config()
+    bucket = cfg.complaint_bucket if kind == "photo" else cfg.resolution_bucket
+    try:
+        return perf.object_path(bucket, reference)
+    except HTTPException:
+        # Keep a bad reference isolated to its own tile, never fail the whole feed.
+        return reference
+
+
+def _pictures(c, kind, user):
+    """Resolve canonical S3 objects exclusively to CloudFront URLs (+ WebP thumbnails).
+
+    Deduplicates strictly by canonical S3 object key and content ETag so a
+    migrated complaint NEVER renders both a CloudFront URL and a legacy proxy URL,
+    while preserving genuine multi-image complaints.
+    """
+    _ = user
+    evidence = kind == "photo"
+    images: dict[str, dict[str, Any]] = {}
+    seen_etags: set[str] = set()
+    for row in sorted(c.get("complaint_images") or [], key=lambda r: r.get("created_at") or ""):
+        if row.get("image_kind") != ("evidence" if evidence else "resolution"):
+            continue
+        s3_key = row.get("s3_key")
+        if not s3_key or row.get("storage_provider") != "s3":
+            continue
+        etag = (row.get("etag") or "").strip('"')
+        if s3_key in images or (etag and etag in seen_etags):
+            continue
+        version = (etag or token(s3_key))[:12]
+        thumb_key = row.get("thumbnail_key")
+        images[s3_key] = dict(
+            id=row["id"],
+            key=s3_key,
+            alt=row.get("alt_text") or "",
+            created_at=row.get("created_at"),
+            url=s3.get_public_url(s3_key, version=version),
+            thumbnailUrl=s3.get_public_url(thumb_key, version=version) if thumb_key else None,
+        )
+        if etag:
+            seen_etags.add(etag)
+    return images
+
+
+def _history(c, user, accounts, department):
+    photos = _pictures(c, "completion", user)
+    # Batch inserts can share the same database timestamp.
+    order = [
+        "submitted",
+        "classified",
+        "forwarded",
+        "viewed",
+        "in_progress",
+        "completed",
+        "photo",
+        "awaiting",
+        "resolved",
+        "reopened",
+    ]
+    events = sorted(
+        c["complaint_updates"],
+        key=lambda e: (
+            e["created_at"],
+            order.index(e["event_type"]) if e["event_type"] in order else len(order),
+        ),
+    )
+    # The old demo importer compared "verified" to "viewed" and wrote five extra
+    # records after review. Only skip that exact sequence with no attached file.
+    if c["is_demo"]:
+        for n, event in enumerate(events):
+            if event["event_type"] == "viewed" and (
+                [e["event_type"] for e in events[n + 1 : n + 6]] == order[4:9]
+                and not events[n + 3].get("image_path")
+                and events[n + 3]["detail"] == "Completion photograph attached."
+            ):
+                del events[n + 1 : n + 6]
+                break
+    if not any(e["event_type"] == "submitted" for e in events):
+        events.insert(
+            0,
+            dict(
+                id="start",
+                event_type="submitted",
+                actor_id=c["user_id"],
+                detail=c["title"],
+                created_at=c["submitted_at"],
+            ),
+        )
+    updates = []
+    shown = set()
+    for event in events:
+        ev = event["event_type"]
+        s3_key = event.get("image_s3_key") if event.get("image_provider") == "s3" else None
+        completion = None
+        if s3_key and s3_key not in shown:
+            shown.add(s3_key)
+            if s3_key in photos:
+                completion = photos[s3_key]["url"]
+            else:
+                completion = s3.get_public_url(s3_key, version=token(s3_key)[:12])
+        actor = event["actor_id"]
+        updates.append(
+            dict(
+                id=event["id"],
+                label=EVENT_LABELS[ev],
+                actor=accounts.get(actor, {}).get("name"),
+                actorId=actor,
+                at=_parse_iso(event["created_at"]) * 1000,
+                completion=completion,
+                detail=event["detail"],
+                department=department,
+                timestamp=_stamp_iso(event["created_at"]),
+                status={"submitted": "reported", "viewed": "verified"}.get(ev, ev),
+            )
+        )
+    notes = c.get("resolution_notes")
+    if notes and not any(u["detail"] == notes for u in updates):
+        updates.append(
+            dict(
+                id="notes",
+                status="remark",
+                label="Resolution remarks",
+                detail=notes,
+                department=department,
+                timestamp="",
+            )
+        )
+    for path, image in photos.items():
+        if path not in shown:
+            stamp = image["created_at"]
+            updates.append(
+                dict(
+                    id=image["id"],
+                    status="photo",
+                    label=EVENT_LABELS["photo"],
+                    detail="",
+                    completion=image["url"],
+                    department=department,
+                    timestamp=_stamp_iso(stamp) if stamp else "",
+                )
+            )
+    return updates
+
+
+@router.get("/reports/{rid}/progress")
+def progress(rid: uuid.UUID, user=Depends(_read_user)):
+    admin = get_supabase_admin_client()
+    img_cols = "id,storage_path,image_kind,alt_text,created_at,storage_provider,s3_key,thumbnail_key,etag"
+    fields = f"""id,user_id,title,status,is_demo,submitted_at,department_id,assigned_officer_id,
+        resolution_notes,resolution_image_url,departments(department_name),
+        complaint_images({img_cols}),
+        complaint_updates(id,event_type,actor_id,image_path,image_provider,image_s3_key,image_thumbnail_key,detail,created_at)"""
+    result = (
+        perf.scoped(admin.table("complaints").select(fields), user)
+        .eq("id", str(rid))
+        .eq("complaint_images.image_kind", "resolution")
+        .maybe_single()
+        .execute()
+    )
+    if not result or not result.data:
+        raise HTTPException(404, "Complaint unavailable.")
+    c = result.data
+    accounts = {p["id"]: {"name": p["full_name"]} for p in perf.public_profiles()}
+    department = (c.get("departments") or {}).get("department_name")
+    return dict(
+        status=DB_TO_UI_STATUS[c["status"]],
+        department=department,
+        officer=accounts.get(c["assigned_officer_id"], {}).get("name"),
+        updates=_history(c, user, accounts, department or "Unassigned"),
+    )
 
 
 @router.get("/authority/stats")
@@ -1191,6 +1481,7 @@ def state(
     subset: Literal["active", "completed", "saved", "author", ""] = "",
     author: uuid.UUID | None = None,
 ):
+    from . import communication as comm
     started = time.monotonic()
     try:
         user = (
@@ -1205,21 +1496,34 @@ def state(
     authenticated = time.monotonic()
     uid = user["id"]
     admin = get_supabase_admin_client()
+    topic = comm.inbox(uid)
     limit = min(60, max(1, limit))
     offset = max(0, offset)
     # One scoped embedding replaces independent scans of all four child tables.
-    fields = """id,complaint_number,user_id,department_id,ward_id,assigned_officer_id,title,description,category,priority,status,affected_count,ai_classification,locality_text,resolution_notes,share_count,is_public,is_demo,submitted_at,image_url,resolution_image_url,
-    complaint_images(id,storage_path,image_kind,alt_text,created_at),
-    complaint_updates(id,event_type,actor_id,image_path,detail,created_at),
-    complaint_comments(id,user_id,body,created_at),
+    # Citizens only need the latest event for the digest and cache invalidation.
+    # Municipal records use the history for completion dates, review and triage.
+    event_fields = "id,event_type,detail,created_at"
+    if user["staff"]:
+        event_fields += ",actor_id,image_path,image_provider,image_s3_key,image_thumbnail_key"
+    img_cols = "id,storage_path,image_kind,alt_text,created_at,storage_provider,s3_key,thumbnail_key,etag"
+    fields = f"""id,complaint_number,user_id,department_id,ward_id,assigned_officer_id,
+    title,description,category,priority,status,affected_count,ai_classification,locality_text,
+    share_count,is_public,is_demo,submitted_at,image_url,
+    complaint_images({img_cols}),
+    complaint_updates({event_fields}),
+    complaint_comments(id,user_id,body,created_at,deleted_at{",parent_id" if topic else ""}),
     complaint_reactions(user_id,kind,created_at)"""
+    if user["staff"]:
+        fields += ",resolution_notes,resolution_image_url"
+    if topic:
+        fields += ",complaint_chats(officer_id,closed_at,updated_at,chat_messages(count))"
     if subset == "saved":
         fields += ",saved:complaint_reactions!inner()"
 
     def complaints():
-        q = perf.scoped(admin.table("complaints").select(fields), user).is_(
-            "complaint_comments.deleted_at", "null"
-        )
+        q = perf.scoped(admin.table("complaints").select(fields),user)
+        if topic:
+            q = q.eq("complaint_chats.chat_messages.recipient_id",uid).is_("complaint_chats.chat_messages.read_at","null").is_("complaint_chats.chat_messages.deleted_at","null")
         if subset in ("active", "completed"):
             closed = ["Awaiting Citizen Confirmation", "Confirmed Resolved"]
             q = q.in_("status", closed) if subset == "completed" else q.not_.in_("status", closed)
@@ -1229,6 +1533,11 @@ def state(
             q = q.eq("saved.user_id", uid).eq("saved.kind", "bookmark")
         if user["staff"]:
             q = q.order("priority")
+        else:
+            q = q.eq("complaint_images.image_kind", "evidence")
+            q = (q.order("created_at", desc=True, foreign_table="complaint_updates")
+                 .order("id", foreign_table="complaint_updates")
+                 .limit(1, foreign_table="complaint_updates"))
         q = q.order("submitted_at", desc=True).order("id")
         if focus:
             try:
@@ -1298,8 +1607,10 @@ def state(
     accounts: dict[str, dict[str, Any]] = {}
     authority_ids: set[str] = set()
     for r in profile_rows:
-        if r.get("profile_image"):
-            perf.paths.put((_media_scope(user), "avatar", r["id"]), r["profile_image"])
+        avatar_url: str | None = None
+        if r.get("profile_image_provider") == "s3" and r.get("profile_image_key"):
+            avatar_key = r.get("profile_thumbnail_key") or r["profile_image_key"]
+            avatar_url = s3.get_public_url(avatar_key, version=r.get("profile_image_version"))
         wid = r.get("ward_id")
         ward_obj = ward_by_id.get(wid) if wid else None
         if r["role"] in ("authority", "admin"):
@@ -1317,11 +1628,7 @@ def state(
             "bio": r.get("bio") or "",
             "locality": r.get("locality") or "",
             "joinedLabel": f"Joined {(r.get('created_at') or '')[:10]}",
-            "avatar": (
-                f"/api/image/avatar/{r['id']}?width=128&v={token(r['profile_image'])[:12]}"
-                if r.get("profile_image")
-                else None
-            ),
+            "avatar": avatar_url,
         }
 
     # Social data is optional. Preserve access to reports on partial failure.
@@ -1356,7 +1663,7 @@ def state(
             {"id": author_id, "name": "Citizen", "handle": "citizen", "avatar": None},
         )
         dept_obj = dept_by_id.get(c.get("department_id")) if c.get("department_id") else None
-        dept_name = dept_obj["department_name"] if dept_obj else wf.PUBLIC
+        dept_name = dept_obj["department_name"] if dept_obj else "Unassigned"
         ward_obj = ward_by_id.get(c.get("ward_id")) if c.get("ward_id") else None
         ui_cat = DB_TO_UI_CATEGORY.get(c["category"], "Other")
         ui_status = DB_TO_UI_STATUS.get(c["status"], "reported")
@@ -1419,37 +1726,28 @@ def state(
                 "department": dept_name,
                 "reason": f"Rule-based classification ({c['ai_classification']})",
             }
+        if topic and comm.allowed(c, user):
+            thread = comm.active_thread(c, user)
+            if thread or user["staff"]:
+                issue["chat"] = dict(
+                    version=thread["updated_at"] if thread else None,
+                    started=bool(thread),
+                    closed=bool(thread and thread["closed_at"]),
+                    unread=thread["chat_messages"][0]["count"] if thread else 0,
+                )
         issues[cid] = issue
 
-    # Attach images
-    img_rows = children("complaint_images")
-    resolution_img_by_complaint: dict[str, str] = {}
-    for img in img_rows:
-        cid = img["complaint_id"]
-        if cid not in issues:
-            continue
-        perf.paths.put(
-            (_media_scope(user), "photo" if img["image_kind"] == "evidence" else "completion", img["id"]),
-            img["storage_path"],
-        )
-        if img["image_kind"] == "evidence":
-            url = f"/api/image/photo/{img['id']}"
-            issues[cid]["images"].append({"url": url, "alt": img.get("alt_text") or issues[cid]["title"]})
-            issues[cid].setdefault("imageUrl", url)
-        else:
-            resolution_img_by_complaint[cid] = f"/api/image/completion/{img['id']}"
-
     for c in comp_rows:
-        cid = c["id"]
-        if cid not in issues:
-            continue
-        if not issues[cid]["images"] and c.get("image_url"):
-            perf.paths.put((_media_scope(user), "photo", cid), c["image_url"])
-            url = f"/api/image/photo/{cid}"
-            issues[cid].update(imageUrl=url, images=[dict(url=url, alt=c["title"])])
-        if c.get("resolution_image_url") and cid not in resolution_img_by_complaint:
-            perf.paths.put((_media_scope(user), "completion", cid), c["resolution_image_url"])
-            resolution_img_by_complaint[cid] = f"/api/image/completion/{cid}"
+        issue = issues[c["id"]]
+        for photo in _pictures(c, "photo", user).values():
+            entry: dict[str, Any] = {"url": photo["url"], "alt": photo["alt"] or c["title"]}
+            if photo.get("thumbnailUrl"):
+                entry["thumbnailUrl"] = photo["thumbnailUrl"]
+            issue["images"].append(entry)
+            issue.setdefault("imageUrl", photo["url"])
+            if photo.get("thumbnailUrl"):
+                issue.setdefault("thumbnailUrl", photo["thumbnailUrl"])
+
     # Reactions
     rx_rows = children("complaint_reactions")
     affected_by_users: list[dict[str, Any]] = []
@@ -1481,106 +1779,28 @@ def state(
         cid = cm["complaint_id"]
         if cid not in issues:
             continue
-        acc = accounts.get(cm["user_id"], {"name": "Citizen", "handle": "citizen", "avatar": None})
-        issues[cid]["comments"].append(
-            {
-                "id": cm["id"],
-                "authorName": acc["name"],
-                "isAuthority": cm["user_id"] in authority_ids,
-                "authorHandle": acc["handle"],
-                "avatar": acc["avatar"],
-                "ward": "",
-                "timeAgo": _ago(_parse_iso(cm.get("created_at"))),
-                "text": cm["body"],
-            }
-        )
+        issues[cid]["comments"].append(comm.comment(cm,accounts,uid,authority_ids))
 
-    # Timeline updates
-    upd_rows = children("complaint_updates")
-    for u in upd_rows:
-        cid = u["complaint_id"]
-        if cid not in issues:
-            continue
-        acc = accounts.get(u["actor_id"], {"name": "CivicConnect", "id": u["actor_id"]})
-        ev = u["event_type"]
-        completion_url = None
-        if ev == "priority" and " → " in (u["detail"] or ""):
-            original = u["detail"].split(" → ")[0]
-            if original in TARGETS and not any(
-                step["status"] == "priority" for step in issues[cid]["updates"]
-            ):
-                issues[cid]["originalPriority"] = original
-        if ev == "photo" and u.get("image_path"):
-            perf.paths.put((_media_scope(user), "completion", u["id"]), u["image_path"])
-        if ev == "photo":
-            completion_url = (
-                f"/api/image/completion/{u['id']}"
-                if u.get("image_path")
-                else resolution_img_by_complaint.get(cid)
-            )
-        issues[cid]["updates"].append(
-            {
-                "id": u["id"],
-                "label": EVENT_LABELS.get(ev, ev.replace("_", " ").title()),
-                "actor": acc["name"],
-                "actorId": u["actor_id"],
-                "at": _parse_iso(u.get("created_at")) * 1000,
-                "completion": completion_url,
-                "detail": u.get("detail") or "",
-                "department": issues[cid]["department"],
-                "status": "reported" if ev == "submitted" else ev,
-                "timestamp": _stamp_iso(u.get("created_at")),
-            }
-        )
+    for c in comp_rows:
+        issue = issues[c["id"]]
+        if user["staff"]:
+            issue["updates"] = _history(c, user, accounts, issue["department"])
+            first_change = next((u for u in issue["updates"] if u["status"] == "priority"), None)
+            if first_change:
+                original = first_change["detail"].split(" → ")[0]
+                if original in TARGETS:
+                    issue["originalPriority"] = original
+        elif c["complaint_updates"]:
+            last = c["complaint_updates"][0]
+            issue["progressVersion"] = last["id"]
+            event = last["event_type"]
+            if event != "submitted":
+                if c["is_demo"] and c["status"] == "Viewed" and event == "resolved":
+                    # Affected older demo imports have a spurious resolution.
+                    issue["latestUpdate"] = {"label": EVENT_LABELS["viewed"], "detail": ""}
+                else:
+                    issue["latestUpdate"] = {"label": EVENT_LABELS[event], "detail": last["detail"]}
 
-    # Ensure every complaint has at least an initial Submitted timeline entry
-    by_id = {c["id"]: c for c in comp_rows}
-    for cid, issue in issues.items():
-        if not any(u["status"] == "reported" for u in issue["updates"]):
-            issue["updates"].insert(
-                0,
-                {
-                    "id": "start",
-                    "actor": issue["authorName"],
-                    "actorId": by_id[cid]["user_id"],
-                    "at": issue["createdAtMs"],
-                    "label": "Submitted",
-                    "detail": issue["title"],
-                    "status": "reported",
-                    "department": issue["department"],
-                    "timestamp": datetime.fromtimestamp(issue["createdAtMs"] / 1000, IST).strftime(
-                        "%d %b %Y, %H:%M IST"
-                    ),
-                },
-            )
-
-        if (
-            issue["status"] in ("resolved", "awaiting")
-            and not any(u["status"] == "completed" for u in issue["updates"])
-            and by_id[cid]["resolution_notes"]
-        ):
-            issue["updates"].append(
-                dict(
-                    id="notes-" + cid,
-                    status="remark",
-                    label="Resolution remarks",
-                    detail=by_id[cid]["resolution_notes"],
-                    department=issue["department"],
-                    timestamp="",
-                )
-            )
-        if cid in resolution_img_by_complaint and not any(u.get("completion") for u in issue["updates"]):
-            issue["updates"].append(
-                dict(
-                    id="resolution-" + cid,
-                    status="photo",
-                    label=EVENT_LABELS["photo"],
-                    detail=by_id[cid]["resolution_notes"] or "",
-                    completion=resolution_img_by_complaint[cid],
-                    department=issue["department"],
-                    timestamp="",
-                )
-            )
     # Notifications
     notif_rows = optional(alerts, "notifications")
     notifications = [
@@ -1646,6 +1866,7 @@ def state(
         f"feed;dur={(time.monotonic() - authenticated) * 1000:.1f}"
     )
     return {
+        "inboxTopic":topic,
         "warnings": warnings,
         "hasMore": more,
         "me": accounts[uid],

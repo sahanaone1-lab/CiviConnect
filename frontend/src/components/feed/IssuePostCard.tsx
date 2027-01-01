@@ -1,6 +1,6 @@
+import { Comments } from './Comments'
 import {
   type ReactNode,
-  type FormEvent,
   useState,
   useRef,
   useLayoutEffect,
@@ -13,13 +13,13 @@ import {
   Check,
   MapPin,
   MessageSquare,
-  Send,
   Share2,
   ShieldCheck,
 } from 'lucide-react'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { AffectedButton } from '@/components/feed/AffectedButton'
 import { IssueImageGallery } from '@/components/feed/IssueImageGallery'
+import { ComplaintProgress } from './ComplaintProgress'
 import { PriorityBadge } from '@/components/feed/PriorityBadge'
 import { StatusPill } from '@/components/feed/StatusPill'
 import { cn } from '@/utils/cn'
@@ -28,27 +28,25 @@ import type { CivicIssue } from '@/types/issue'
 interface IssuePostCardProps {
   issue: CivicIssue
   /** Hide noisy category/department/priority/status pills on the clean homepage feed. */
-  navigateOnCard?: boolean
   showMetadata?: boolean
+  priority?: boolean
   authorityActions?: ReactNode
   onToggleAffected: (id: string) => void
   onToggleBookmark: (id: string) => void
   onToggleFollow: (id: string) => void
   onShare: (id: string) => void
-  onAddComment: (id: string, text: string) => Promise<boolean>
-  onOpenDetails: (issue: CivicIssue) => void
+  onOpenDetails?: (issue: CivicIssue) => void
 }
 
 export function IssuePostCard({
   issue,
-  navigateOnCard = false,
   showMetadata = true,
+  priority = false,
   authorityActions,
   onToggleAffected,
   onToggleBookmark,
   onToggleFollow,
   onShare,
-  onAddComment,
   onOpenDetails,
 }: IssuePostCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
@@ -64,8 +62,13 @@ export function IssuePostCard({
     return () => observer.disconnect()
   }, [isExpanded, issue.description])
   const [showComments, setShowComments] = useState(false)
-  const [commentText, setCommentText] = useState('')
   const [copied, setCopied] = useState(false)
+  const [shareLink, setShareLink] = useState('')
+
+  const profile = '/users/' + issue.authorHandle.replace(/^@/, '')
+  const posted = new Date(issue.createdAtMs)
+  const openAuthorityDetails =
+    authorityActions && onOpenDetails ? () => onOpenDetails(issue) : undefined
 
   async function handleShare() {
     const url = window.location.origin + '/explore?issue=' + issue.ticketCode
@@ -75,76 +78,64 @@ export function IssuePostCard({
       window.setTimeout(() => setCopied(false), 2000)
       onShare(issue.id)
     } catch {
-      window.prompt('Copy this issue link', url)
+      setShareLink((current) => (current ? '' : url))
     }
   }
-  async function handleCommentSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!commentText.trim()) return
-    if (!(await onAddComment(issue.id, commentText.trim()))) return
-    setCommentText('')
-  }
-
   return (
     <article
-      onClick={
-        navigateOnCard
-          ? (e) => {
-              if (
-                !(e.target as Element).closest(
-                  'a,button,form,input,textarea,select,[role="button"]',
-                ) &&
-                !window.getSelection()?.toString()
-              )
-                onOpenDetails(issue)
-            }
-          : undefined
-      }
-      className={cn(
-        'border-b border-border bg-card px-4 py-4 transition-colors hover:bg-muted/45 sm:px-5',
-        navigateOnCard && 'cursor-pointer',
-      )}
+      id={'post-' + issue.id}
+      className="scroll-mt-20 border-b border-border bg-card px-4 py-4 transition-colors hover:bg-muted/45 sm:px-5 [overflow-wrap:anywhere]"
     >
       <div className="space-y-3">
         {/* A. Citizen Information */}
         <div className="flex items-start justify-between gap-2">
-          <Link
-            to={`/users/${issue.authorHandle.replace(/^@/, '')}`}
-            className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <UserAvatar src={issue.avatar} name={issue.authorName} size="md" />
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Link to={profile} aria-label={issue.authorName}>
+              <UserAvatar
+                src={issue.avatar}
+                name={issue.authorName}
+                size="md"
+              />
+            </Link>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-1.5 text-sm leading-tight">
-                <span className="truncate font-bold text-foreground hover:text-primary">
+                <Link
+                  to={profile}
+                  className="font-bold text-foreground hover:text-primary"
+                >
                   {issue.authorName}
-                </span>
+                </Link>
                 {authorityActions && (
                   <span className="text-xs text-muted-foreground">
                     @{issue.authorHandle}
                   </span>
                 )}
-                <span className="text-xs text-muted-foreground">·</span>
-                <span
-                  className={cn(
-                    'text-xs text-muted-foreground',
-                    !authorityActions && 'shrink-0',
-                  )}
+                <time
+                  dateTime={posted.toISOString()}
+                  className="text-xs text-muted-foreground"
                 >
                   {authorityActions
                     ? issue.updates[0].timestamp
-                    : issue.timeAgo}
+                    : issue.timeAgo +
+                      ' · ' +
+                      posted.toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        timeZone: 'Asia/Kolkata',
+                      })}
                   {issue.demo ? ' · Demo' : ''}
-                </span>
+                </time>
               </div>
-              <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+              <p className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
                 <MapPin
                   className="h-3 w-3 shrink-0 text-primary"
                   aria-hidden="true"
                 />
-                <span className="truncate">{issue.locality}</span>
+                {issue.locality}
               </p>
             </div>
-          </Link>
+          </div>
 
           <button
             type="button"
@@ -171,28 +162,32 @@ export function IssuePostCard({
           </button>
         </div>
 
-        {/* B. Issue Title (Open details) */}
-        <button
-          type="button"
-          onClick={() => onOpenDetails(issue)}
-          title={issue.title}
-          className="block w-full min-w-0 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded"
-        >
-          <h3 className="text-[17px] font-bold leading-snug tracking-tight text-foreground transition-colors hover:text-primary">
-            {issue.title}
-          </h3>
-        </button>
+        <h3 className="text-[17px] font-bold leading-snug tracking-tight text-foreground">
+          {openAuthorityDetails ? (
+            <button
+              type="button"
+              onClick={openAuthorityDetails}
+              className="cursor-pointer text-left hover:text-primary"
+            >
+              {issue.title}
+            </button>
+          ) : (
+            issue.title
+          )}
+        </h3>
 
         {/* C. Issue Image(s) (responsive grid or clean fallback) */}
         <IssueImageGallery
           className={
             authorityActions ? 'full-photo [&_img]:hover:scale-100' : undefined
           }
+          priority={priority}
           images={issue.images}
           fallbackUrl={issue.imageUrl}
+          fallbackThumbnailUrl={issue.thumbnailUrl}
           fallbackAlt={issue.imageAlt ?? issue.title}
           categoryLabel={issue.category}
-          onClick={() => onOpenDetails(issue)}
+          onClick={openAuthorityDetails}
         />
 
         {/* D. Issue Description (Expandable text) */}
@@ -233,20 +228,10 @@ export function IssuePostCard({
             </span>
             <PriorityBadge priority={issue.priority} />
             <StatusPill status={issue.status} />
-            {issue.updates.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onOpenDetails(issue)}
-                className="cursor-pointer px-1 text-[11px] font-semibold text-primary hover:underline"
-              >
-                {issue.updates.length}{' '}
-                {issue.updates.length === 1 ? 'update' : 'updates'}
-              </button>
-            )}
           </div>
         )}
 
-        {authorityActions}
+        {authorityActions ?? <ComplaintProgress issue={issue} />}
 
         {/* F. Post Interactions (Clean Single Horizontal Row) */}
         <div className="post-actions flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
@@ -263,7 +248,7 @@ export function IssuePostCard({
               type="button"
               onClick={() => setShowComments((prev) => !prev)}
               aria-expanded={showComments}
-              aria-label={`Comments (${issue.comments.length})`}
+              aria-label={`Comments (${issue.comments.filter(c=>!c.deleted).length})`}
               title="Comment"
               className={cn(
                 'inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors',
@@ -273,7 +258,7 @@ export function IssuePostCard({
               )}
             >
               <MessageSquare className="h-4 w-4" aria-hidden="true" />
-              <span className="tabular-nums">{issue.comments.length}</span>
+              <span className="tabular-nums">{issue.comments.filter(c=>!c.deleted).length}</span>
             </button>
 
             <button
@@ -321,73 +306,17 @@ export function IssuePostCard({
           </div>
         </div>
 
-        {/* Inline Expandable Comments */}
-        {showComments && (
-          <div className="space-y-3 rounded-xl border border-border bg-muted/75 p-3">
-            {issue.comments.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No comments yet. Share an update or landmark detail below.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {issue.comments.map((comment) => (
-                  <div key={comment.id} className="flex items-start gap-2.5">
-                    <Link to={'/users/' + comment.authorHandle}>
-                      <UserAvatar
-                        src={comment.avatar}
-                        name={comment.authorName}
-                        size="sm"
-                        className="h-7 w-7 text-[10px]"
-                      />
-                    </Link>
-                    <div className="min-w-0 flex-1 rounded-xl bg-card px-3 py-2 text-xs shadow-[0_1px_1px_rgba(15,23,42,0.03)]">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-foreground">
-                          <Link to={'/users/' + comment.authorHandle}>
-                            {comment.authorName}
-                          </Link>
-                        </span>
-                        {comment.isAuthority && (
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                            Municipal Team
-                          </span>
-                        )}
-                        <span className="text-muted-foreground">
-                          · {comment.timeAgo}
-                        </span>
-                      </div>
-                      <p className="mt-1 leading-relaxed text-foreground">
-                        {comment.text}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form
-              onSubmit={handleCommentSubmit}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                maxLength={1500}
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="Add a helpful comment or local update..."
-                className="min-w-0 h-9 flex-1 rounded-full border border-border bg-card px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!commentText.trim()}
-                aria-label="Post comment"
-                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </div>
+        {shareLink && (
+          <input
+            aria-label="Copy this issue link"
+            readOnly
+            value={shareLink}
+            onFocus={(e) => e.target.select()}
+            className="w-full rounded-lg border p-2 text-sm"
+          />
         )}
+        {/* Inline Expandable Comments */}
+        {showComments && <Comments issue={issue} />}
       </div>
     </article>
   )

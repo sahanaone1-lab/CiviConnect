@@ -1,9 +1,52 @@
 import { done, localityKey } from '@/pages/municipal/records'
+import { useState } from 'react'
+import { ComplaintProgress } from '@/components/feed/ComplaintProgress'
+import { IssueImageGallery } from '@/components/feed/IssueImageGallery'
 import { Link } from 'react-router-dom'
 import { useCivicFeed } from '@/hooks/useCivicFeed'
 import type { CivicIssue } from '@/types/issue'
+
+export function DigestItem({
+  issue,
+  label,
+}: {
+  issue: CivicIssue
+  label: string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  function showReport() {
+    const card = document.getElementById('post-' + issue.id)
+    if (card) card.scrollIntoView({ block: 'start' })
+    else setExpanded((value) => !value)
+  }
+  return (
+    <div className="border-t first-of-type:border-0">
+      <button type="button" onClick={showReport}>
+        <strong>{issue.title}</strong>
+        <small>{label}</small>
+      </button>
+      {expanded && (
+        <div className="space-y-2 pb-3 text-sm">
+          <p>
+            {issue.authorName} · {issue.locality}
+          </p>
+          <IssueImageGallery
+            compact
+            images={issue.images}
+            fallbackUrl={issue.imageUrl}
+            fallbackAlt={issue.title}
+          />
+          <p>{issue.description}</p>
+          <ComplaintProgress issue={issue} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function RightPanelSections({ compact }: { compact?: boolean }) {
-  const { me, issues, openIssueDetails, staff } = useCivicFeed()
+  const { me, issues, staff } = useCivicFeed()
+  const count = (issue:CivicIssue) => issue.comments.filter(c=>!c.deleted).length
   const area = me.locality.toLowerCase()
   function section(
     title: string,
@@ -27,10 +70,7 @@ export function RightPanelSections({ compact }: { compact?: boolean }) {
               <small>{label(i)}</small>
             </Link>
           ) : (
-            <button key={i.id} onClick={() => openIssueDetails(i)}>
-              <strong>{i.title}</strong>
-              <small>{label(i)}</small>
-            </button>
+            <DigestItem key={i.id} issue={i} label={label(i)} />
           ),
         )}
       </section>
@@ -48,9 +88,9 @@ export function RightPanelSections({ compact }: { compact?: boolean }) {
       {section(
         'Popular discussions',
         issues
-          .filter((i) => i.comments.length)
-          .sort((a, b) => b.comments.length - a.comments.length),
-        (i) => i.comments.length + ' comments',
+          .filter((i) => count(i))
+          .sort((a, b) => count(b) - count(a)),
+        (i) => count(i) + ' comments',
       )}
       {staff ? (
         <LocalitySummary />
@@ -70,8 +110,12 @@ export function RightPanelSections({ compact }: { compact?: boolean }) {
       )}
       {section(
         'Municipal updates',
-        issues.filter((i) => i.updates.length > 1),
-        (i) => (i.demo ? 'Demo · ' : '') + i.updates.at(-1)!.detail,
+        issues.filter((i) => i.latestUpdate || i.updates.length > 1),
+        (i) =>
+          (i.demo ? 'Demo · ' : '') +
+          (i.latestUpdate?.detail ||
+            i.latestUpdate?.label ||
+            i.updates.at(-1)?.detail),
       )}
       {!staff && !issues.length && (
         <section>

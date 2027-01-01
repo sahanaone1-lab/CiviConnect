@@ -11,6 +11,7 @@ import {
 import { Link, NavLink } from 'react-router-dom'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { IssueImageGallery } from '@/components/feed/IssueImageGallery'
+import { ComplaintProgress } from '@/components/feed/ComplaintProgress'
 import { PriorityBadge } from '@/components/feed/PriorityBadge'
 import { StatusPill } from '@/components/feed/StatusPill'
 import { Button } from '@/components/ui/button'
@@ -31,7 +32,6 @@ export function ProfilePage({ section = 'reports' }: ProfilePageProps) {
     followingHandles,
     affectedByUsers,
     toggleFollowUser,
-    openIssueDetails,
     me,
   } = useCivicFeed()
 
@@ -178,11 +178,9 @@ export function ProfilePage({ section = 'reports' }: ProfilePageProps) {
             </div>
           ) : (
             myReports.map((issue) => (
-              <button
+              <article
                 key={issue.id}
-                type="button"
-                onClick={() => openIssueDetails(issue)}
-                className="flex w-full cursor-pointer flex-col gap-3 bg-card px-4 py-4 text-left transition-colors hover:bg-muted/70 sm:flex-row sm:items-start sm:px-5"
+                className="flex w-full flex-col gap-3 bg-card px-4 py-4 text-left transition-colors hover:bg-muted/70 sm:flex-row sm:items-start sm:px-5"
               >
                 <div className="w-full shrink-0 sm:w-44">
                   <IssueImageGallery
@@ -216,13 +214,10 @@ export function ProfilePage({ section = 'reports' }: ProfilePageProps) {
                       <MapPin className="h-3.5 w-3.5 text-primary" />
                       {issue.locality}
                     </span>
-                    <span className="inline-flex items-center gap-0.5 font-semibold text-primary">
-                      View details
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </span>
                   </div>
+                  <ComplaintProgress issue={issue} />
                 </div>
-              </button>
+              </article>
             ))
           )}
         </div>

@@ -11,8 +11,6 @@ export function BookmarksPage() {
     toggleBookmark,
     toggleFollow,
     incrementShare,
-    addComment,
-    openIssueDetails,
   } = useCivicFeed()
 
   const saved = issues.filter((item) => item.isBookmarked)
@@ -55,8 +53,6 @@ export function BookmarksPage() {
             onToggleBookmark={toggleBookmark}
             onToggleFollow={toggleFollow}
             onShare={incrementShare}
-            onAddComment={addComment}
-            onOpenDetails={openIssueDetails}
           />
         ))
       )}
