@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import io
+import logging
 import os
 import re
 import secrets
@@ -661,6 +662,10 @@ def report(body: Report, user=Depends(current)):
         raise HTTPException(400, "Check the title, description, location and category.")
     if not body.images and not body.imageKeys:
         raise HTTPException(400, "Upload at least one photograph of the issue.")
+    if body.images and body.imageKeys:
+        raise HTTPException(400, "Use one upload method for up to four photographs.")
+    if len({item.objectKey for item in body.imageKeys}) != len(body.imageKeys):
+        raise HTTPException(400, "Choose distinct photographs.")
 
     if not s3.is_s3_ready():
         raise HTTPException(503, "Amazon S3 storage is not configured.")
@@ -892,6 +897,7 @@ def read_one(event: str, user=Depends(current)):
 
 
 class Action(BaseModel):
+    affected: bool | None = None
     images: list[str] = Field(default_factory=list, max_length=4)
     resolutionKeys: list[MediaKey] = Field(default_factory=list, max_length=4)
     confirmed: bool = False
@@ -899,6 +905,7 @@ class Action(BaseModel):
     officer: str | int | None = None
     kind: Literal[
         "affected",
+        "delete",
         "bookmark",
         "follow",
         "share",
@@ -914,6 +921,33 @@ class Action(BaseModel):
     text: str = Field(default="", max_length=1500)
     status: Literal["reported", "verified", "in_progress", "resolved", "awaiting"] = "reported"
     priority: Literal["low", "medium", "high", "critical"] = "medium"
+
+
+def _set_affected(admin, rid, complaint, user, desired):
+    # The count trigger updates a protected complaint field. Run only this
+    # scoped reaction write as the service, after the caller checks visibility.
+    uid = user["id"]
+    key = {"complaint_id": rid, "user_id": uid, "kind": "affected"}
+    reactions = admin.table("complaint_reactions")
+    if desired is None:  # Older clients send a toggle.
+        desired = not reactions.select("user_id").match(key).execute().data
+    if not desired:
+        reactions.delete().match(key).execute()
+    else:
+        added = reactions.upsert(key, ignore_duplicates=True).execute().data
+        if added and complaint["user_id"] != uid:
+            try:
+                admin.table("notifications").insert({
+                    "user_id": complaint["user_id"],
+                    "complaint_id": rid,
+                    "type": "affected",
+                    "title": f"{complaint['complaint_number']} · {complaint['title']}",
+                    "description": f"{user['profile']['full_name']} · also marked this issue as affected",
+                }).execute()
+            except (APIError, RequestError):
+                # The reaction already committed. A retry should not undo it.
+                logging.getLogger(__name__).warning("Affected notification failed for %s", rid)
+    return {"ok": True, "affected": desired}
 
 
 @router.post("/reports/{rid}")
@@ -942,8 +976,29 @@ def action(rid: str, body: Action, user=Depends(current)):
     if not _visible(user, complaint):
         raise HTTPException(403, "This complaint is outside your department.")
 
-    if kind == "affected" and user["staff"]:
-        raise HTTPException(403, "Only citizens can register as affected.")
+    if kind == "affected":
+        if user["staff"] or user["role"] != "citizen":
+            raise HTTPException(403, "Only citizens can register as affected.")
+        return _set_affected(admin, rid, complaint, user, body.affected)
+
+    if kind == "delete":
+        if user["staff"] or complaint["user_id"] != uid:
+            raise HTTPException(403, "Only the reporting citizen can delete this complaint.")
+        if not body.confirmed:
+            raise HTTPException(400, "Confirm deletion of this complaint.")
+        # Preserve audit history and evidence. Check ownership again on the write.
+        removed = (
+            admin.table("complaints")
+            .update({"deleted_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", rid)
+            .eq("user_id", uid)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        if not removed.data:
+            raise HTTPException(404, "Complaint not found.")
+        perf.complaint_meta.delete(rid)
+        return {"ok": True}
 
     text = body.text.strip()
     sb_user = get_supabase_user_client(user["access_token"])
@@ -972,7 +1027,7 @@ def action(rid: str, body: Action, user=Depends(current)):
             ).execute()
         return {"ok": True}
 
-    if kind in ("affected", "bookmark", "follow"):
+    if kind in ("bookmark", "follow"):
         existing = (
             sb_user.table("complaint_reactions")
             .select("complaint_id")
@@ -990,16 +1045,6 @@ def action(rid: str, body: Action, user=Depends(current)):
             sb_user.table("complaint_reactions").insert(
                 {"user_id": uid, "complaint_id": rid, "kind": kind}
             ).execute()
-            if kind == "affected" and complaint["user_id"] != uid:
-                admin.table("notifications").insert(
-                    {
-                        "user_id": complaint["user_id"],
-                        "complaint_id": rid,
-                        "type": "affected",
-                        "title": f"{complaint['complaint_number']} · {complaint['title']}",
-                        "description": f"{user['profile']['full_name']} · also marked this issue as affected",
-                    }
-                ).execute()
         return {"ok": True}
 
     if kind in ("confirm", "reopen", "feedback"):
@@ -1638,7 +1683,7 @@ def _feed_state(user, response, started, offset=0, limit=24, focus="", subset=""
         perf.reads.submit(
             perf.rows,
             lambda: admin.table("notifications")
-            .select("id,type,title,description,created_at,complaint_id,is_read")
+            .select("id,type,title,description,created_at,complaint_id,is_read,complaints(deleted_at)")
             .eq("user_id", uid)
             .order("created_at", desc=True)
             .order("id"),
@@ -1933,6 +1978,7 @@ def _feed_state(user, response, started, offset=0, limit=24, focus="", subset=""
             "unread": not bool(n.get("is_read")),
         }
         for n in notif_rows
+        if not (n.get("complaints") or {}).get("deleted_at")
     ]
 
     authority_payload = None

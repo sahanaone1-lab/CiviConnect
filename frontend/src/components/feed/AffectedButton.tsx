@@ -1,11 +1,12 @@
 import { useCivicFeed } from '@/hooks/useCivicFeed'
+import { useState } from 'react'
 import { Hand } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
 interface AffectedButtonProps {
   count: number
   isAffected: boolean
-  onToggle: () => void
+  onToggle: (affected: boolean) => Promise<boolean>
   compact?: boolean
   className?: string
 }
@@ -14,13 +15,25 @@ interface AffectedButtonProps {
  * Society Snap's signature community-support interaction.
  */
 export function AffectedButton({
-  count,
-  isAffected,
+  count: savedCount = 0,
+  isAffected: saved = false,
   onToggle,
   compact = false,
   className,
 }: AffectedButtonProps) {
   const { staff } = useCivicFeed()
+  const [pending, setPending] = useState<boolean | null>(null)
+  const isAffected = pending ?? saved
+  const count = Math.max(0, savedCount + (isAffected ? 1 : 0) - (saved ? 1 : 0))
+  async function toggle() {
+    if (pending !== null) return
+    setPending(!saved)
+    try {
+      await onToggle(!saved)
+    } finally {
+      setPending(null)
+    }
+  }
   if (staff)
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
@@ -31,7 +44,9 @@ export function AffectedButton({
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={toggle}
+      disabled={pending !== null}
+      aria-busy={pending !== null}
       aria-label={'Affected by this issue (' + count + ')'}
       aria-pressed={isAffected}
       className={cn(

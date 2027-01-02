@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,6 +18,7 @@ import type { IssueCategory, IssueImage } from '@/types/issue'
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const ALLOWED_EXTENSION_RE = /\.(jpe?g|png|webp)$/i
 const MAX_FILE_SIZE_MB = 5
+const MAX_PHOTOS = 4
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
 const REPORT_CATEGORIES: Array<{ label: string; value: IssueCategory }> = [
@@ -57,6 +58,19 @@ export function ReportIssuePage() {
   const [category, setCategory] = useState<IssueCategory>('Roads & Potholes')
   const [locality, setLocality] = useState('')
   const [photos, setPhotos] = useState<UploadedPhoto[]>([])
+  const previews = useRef(new Set<string>())
+  useEffect(() => {
+    const urls = previews.current
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
+
+  function releasePreview(url: string) {
+    previews.current.delete(url)
+    URL.revokeObjectURL(url)
+  }
   const [errors, setErrors] = useState<FormErrors>({})
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null)
 
@@ -69,6 +83,10 @@ export function ReportIssuePage() {
     const rejectedMessages: string[] = []
 
     for (const file of files) {
+      if (photos.length + validPhotos.length >= MAX_PHOTOS) {
+        rejectedMessages.push('Only four photos fit. Remove one to add another.')
+        break
+      }
       const hasValidType =
         ALLOWED_IMAGE_TYPES.includes(file.type) ||
         ALLOWED_EXTENSION_RE.test(file.name)
@@ -87,8 +105,10 @@ export function ReportIssuePage() {
         continue
       }
 
+      const url = URL.createObjectURL(file)
+      previews.current.add(url)
       validPhotos.push({
-        url: URL.createObjectURL(file),
+        url,
         alt: file.name,
         sizeLabel: formatFileSize(file.size),
         file,
@@ -109,11 +129,9 @@ export function ReportIssuePage() {
   }
 
   function removePhoto(index: number) {
-    setPhotos((prev) => {
-      const target = prev[index]
-      if (target) URL.revokeObjectURL(target.url)
-      return prev.filter((_, i) => i !== index)
-    })
+    releasePreview(photos[index].url)
+    setPhotos((prev) => prev.filter((_, i) => i !== index))
+    setErrors((prev) => ({ ...prev, photos: undefined }))
   }
 
   function validate(): boolean {
@@ -130,7 +148,7 @@ export function ReportIssuePage() {
       nextErrors.locality =
         'Please enter the street name, ward, or nearest landmark.'
     }
-    if (photos.length > 4) nextErrors.photos = 'Choose up to four photos.'
+    if (photos.length > MAX_PHOTOS) nextErrors.photos = 'Choose up to four photos.'
     if (photos.length === 0) {
       nextErrors.photos =
         'Please upload at least one photograph of the issue before submitting your complaint.'
@@ -156,7 +174,7 @@ export function ReportIssuePage() {
         files: photos.map((p) => p.file),
       })
 
-      photos.forEach((p) => URL.revokeObjectURL(p.url))
+      photos.forEach((p) => releasePreview(p.url))
       window.scrollTo(0, 0)
       setSubmittedTicket(created.ticketCode)
       setTitle('')
@@ -399,6 +417,7 @@ export function ReportIssuePage() {
 
             <input
               id="report-photos"
+              disabled={pending || photos.length >= MAX_PHOTOS}
               ref={fileInputRef}
               type="file"
               accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
@@ -410,6 +429,7 @@ export function ReportIssuePage() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
+              disabled={pending || photos.length >= MAX_PHOTOS}
               className={cn(
                 'flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 errors.photos
@@ -427,7 +447,7 @@ export function ReportIssuePage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-foreground">
-                  Tap to upload issue photographs
+                  {photos.length >= MAX_PHOTOS ? 'Four photos attached' : 'Tap to upload issue photographs'}
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   JPG, JPEG, PNG, or WEBP · Max {MAX_FILE_SIZE_MB} MB per image
@@ -463,6 +483,7 @@ export function ReportIssuePage() {
                     <button
                       type="button"
                       onClick={() => removePhoto(index)}
+                      disabled={pending}
                       aria-label={`Remove ${photo.alt}`}
                       className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-secondary/75 text-white transition-colors hover:bg-primary"
                     >

@@ -121,6 +121,13 @@ try {
       hasMore: false,
     }
     let reads = 0
+    const uploads = []
+    let submittedKeys
+    let removed = false
+    await page.route('https://s3.test/**', (route) => {
+      uploads.push(route.request().url())
+      return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' } })
+    })
     let signedIn = false
     let postLoginReads = 0
     const requests = []
@@ -131,6 +138,18 @@ try {
     await page.route('**/api/**', async (route) => {
       const req = route.request()
       const url = new URL(req.url())
+      if (url.pathname === '/api/media/config')
+        return route.fulfill({ json: { s3Configured: true, allowedTypes: ['image/jpeg', 'image/webp'] } })
+      if (url.pathname === '/api/media/presign') {
+        const objectKey = 'complaints/1/' + uploads.length + '.webp'
+        return route.fulfill({ json: { objectKey, url: 'https://s3.test/' + objectKey, headers: {}, method: 'PUT' } })
+      }
+      if (url.pathname === '/api/media/complete')
+        return route.fulfill({ json: { objectKey: req.postDataJSON().objectKey } })
+      if (url.pathname === '/api/reports') {
+        submittedKeys = req.postDataJSON().imageKeys
+        return route.fulfill({ json: { ticketCode: 'CC-TEST' } })
+      }
       if (url.pathname === '/api/login') {
         assert.equal(req.postDataJSON().includeState, true)
         signedIn = true
@@ -165,8 +184,13 @@ try {
       if (req.method() === 'POST') {
         const { kind, text } = req.postDataJSON()
         if (kind === 'affected') {
-          issue.isAffectedByMe = true
-          issue.affectedCount++
+          issue.isAffectedByMe = req.postDataJSON().affected
+          issue.affectedCount = Number(issue.isAffectedByMe)
+        }
+        if (kind === 'delete') {
+          assert.equal(req.postDataJSON().confirmed, true)
+          removed = true
+          state.issues = [other]
         }
         if (url.pathname.endsWith('/comments')) {
           await new Promise(resolve=>setTimeout(resolve,800))
@@ -251,6 +275,9 @@ try {
     await press(button('View Progress'))
     await press(button('Affected by this issue (0)'))
     await button('Affected by this issue (1)').waitFor()
+    await press(button('Affected by this issue (1)'))
+    await button('Affected by this issue (0)').waitFor()
+    assert.equal(await button('Delete complaint', page.locator('#post-other')).count(), 0)
     await press(button('Comments (0)'))
     await card.getByRole('textbox').fill('Please check the crossing')
     await press(button('Post comment'))
@@ -315,6 +342,40 @@ try {
     }
     await page.reload()
     await loaded(card.locator('img[src*="complaints/case/photo1"]'))
+    await press(button('Delete complaint'))
+    await press(button('Cancel'))
+    assert.equal(removed, false)
+    await press(button('Delete complaint'))
+    await press(button('Confirm delete'))
+    await card.waitFor({ state: 'detached' })
+    assert.equal(removed, true)
+    state.issues = [issue, other]
+    await page.goto(base + 'report')
+    await page.locator('#report-title').fill('Broken crossing')
+    await page.locator('#report-location').fill('Park Lane')
+    await page.locator('#report-description').fill('The crossing needs repairs.')
+    const files = [1, 2, 3, 4, 5].map(n => ({ name: n + '.jpg', mimeType: 'image/jpeg', buffer: photo }))
+    const input = page.locator('#report-photos')
+    await input.setInputFiles(files)
+    await page.getByText(/Only four photos/).waitFor()
+    assert.equal(await input.isDisabled(), true)
+    await press(page.getByRole('button', { name: 'Remove 2.jpg' }))
+    await input.setInputFiles(files[4])
+    await press(page.getByRole('button', { name: 'Submit Report' }))
+    await page.getByText('Report submitted successfully').waitFor({ timeout: 15000 })
+    assert.equal(uploads.length, 4)
+    assert.deepEqual(submittedKeys.map(k => k.alt), ['1.jpg', '3.jpg', '4.jpg', '5.jpg'])
+    const previousImages = issue.images
+    issue.images = submittedKeys.map(({ objectKey, alt }) => ({
+      url: 'https://cf.test/' + objectKey,
+      thumbnailUrl: 'https://cf.test/thumbnails/' + objectKey,
+      alt,
+    }))
+    await page.goto(base + 'my-complaints')
+    const gallery = card.locator('img[src*="thumbnails/complaints/1/"]')
+    await loaded(gallery.last())
+    assert.equal(await gallery.count(), 4)
+    issue.images = previousImages
     state.staff = true
     state.authority = {
       departments: ['Roads'],
@@ -331,6 +392,7 @@ try {
       'municipal/completed',
     ]) {
       await page.goto(base + path)
+      assert.equal(await page.getByRole('button', {name: 'Delete complaint'}).count(), 0)
       await loaded(
         page
           .locator(

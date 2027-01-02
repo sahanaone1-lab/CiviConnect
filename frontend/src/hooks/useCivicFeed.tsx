@@ -358,7 +358,10 @@ function useSession() {
     bookmarkedCount: issues.filter((i) => i.isBookmarked).length,
     searchQuery,
     setSearchQuery,
-    toggleAffected: (id: string) => act(id, 'affected'),
+    toggleAffected: (id: string, affected: boolean) =>
+      mutate('reports/' + id, { kind: 'affected', affected }),
+    deleteReport: (id: string) =>
+      mutate('reports/' + id, { kind: 'delete', confirmed: true }),
     toggleFollow: (id: string) => act(id, 'follow'),
     toggleBookmark: (id: string) => act(id, 'bookmark'),
     incrementShare: (id: string) => act(id, 'share'),

@@ -1,4 +1,5 @@
 import { Comments } from './Comments'
+import { useCivicFeed } from '@/hooks/useCivicFeed'
 import {
   type ReactNode,
   useState,
@@ -15,6 +16,7 @@ import {
   MessageSquare,
   Share2,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { AffectedButton } from '@/components/feed/AffectedButton'
@@ -32,7 +34,7 @@ interface IssuePostCardProps {
   showTicket?: boolean
   priority?: boolean
   authorityActions?: ReactNode
-  onToggleAffected: (id: string) => void
+  onToggleAffected: (id: string, affected: boolean) => Promise<boolean>
   onToggleBookmark: (id: string) => void
   onToggleFollow: (id: string) => void
   onShare: (id: string) => void
@@ -52,6 +54,10 @@ export function IssuePostCard({
   onOpenDetails,
 }: IssuePostCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const { staff, deleteReport } = useCivicFeed()
+  const [confirmDelete, askDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const canDelete = issue.isMine && !staff
   const description = useRef<HTMLParagraphElement>(null)
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
@@ -139,6 +145,19 @@ export function IssuePostCard({
             </div>
           </div>
 
+          {canDelete && (
+            <button
+              type="button"
+              aria-label="Delete complaint"
+              title="Delete complaint"
+              aria-expanded={confirmDelete}
+              disabled={deleting}
+              onClick={() => askDelete(!confirmDelete)}
+              className="ml-auto shrink-0 rounded-full p-2 text-muted-foreground hover:bg-red-50 hover:text-red-700"
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleFollow(issue.id)}
@@ -164,6 +183,26 @@ export function IssuePostCard({
           </button>
         </div>
 
+        {canDelete && confirmDelete && (
+          <div className="rounded-lg border border-red-200 p-3 text-sm" role="group" aria-label="Confirm deletion">
+            <p>Delete {issue.ticketCode}? This removes the complaint from the feed and municipal queues. You cannot undo this here.</p>
+            <div className="mt-2 flex justify-end gap-4 font-semibold">
+              <button type="button" disabled={deleting} onClick={() => askDelete(false)}>Cancel</button>
+              <button
+                type="button"
+                disabled={deleting}
+                className="rounded-full bg-red-700 px-3 py-1.5 text-white"
+                onClick={async () => {
+                  setDeleting(true)
+                  if (await deleteReport(issue.id)) askDelete(false)
+                  setDeleting(false)
+                }}
+              >
+                {deleting ? 'Deleting…' : 'Confirm delete'}
+              </button>
+            </div>
+          </div>
+        )}
         <h3 className="text-[17px] font-bold leading-snug tracking-tight text-foreground">
           {openAuthorityDetails ? (
             <button
@@ -244,7 +283,7 @@ export function IssuePostCard({
           <AffectedButton
             count={issue.affectedCount}
             isAffected={issue.isAffectedByMe}
-            onToggle={() => onToggleAffected(issue.id)}
+            onToggle={(affected) => onToggleAffected(issue.id, affected)}
           />
 
           {/* 2. Comment · 3. Share · 4. Bookmark */}
