@@ -59,3 +59,13 @@ Thumbs.db
 tmp/
 temp/
 /backend/data/
+
+# Hosting metadata, credentials, browser traces
+.vercel/
+.aws/
+.envrc
+*.p12
+*.pfx
+*.har
+playwright-report/
+test-results/

@@ -1,6 +1,6 @@
 """FastAPI router exposing Supabase PostgreSQL diagnostics and REST endpoints.
 
-Mounted at /api/db without altering existing /api/* SQLite routes or UI behavior.
+Mounted at /api/db alongside the application routes.
 All privileged operations require verified Supabase JWTs so PostgreSQL RLS
 remains enforced end-to-end.
 """
@@ -43,7 +43,7 @@ def get_departments():
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Supabase error: {exc}") from exc
+        raise HTTPException(status_code=502, detail="Supabase request failed.") from exc
 
 
 @router.get("/wards")
@@ -53,7 +53,7 @@ def get_wards(city: str | None = Query(default=None)):
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Supabase error: {exc}") from exc
+        raise HTTPException(status_code=502, detail="Supabase request failed.") from exc
 
 
 @router.get("/complaints")
@@ -81,4 +81,4 @@ def get_complaints(
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Supabase error: {exc}") from exc
+        raise HTTPException(status_code=502, detail="Supabase request failed.") from exc

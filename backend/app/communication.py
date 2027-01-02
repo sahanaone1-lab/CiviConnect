@@ -4,7 +4,7 @@ import base64
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
-from fastapi import Depends, HTTPException, BackgroundTasks
+from fastapi import Response, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from postgrest.exceptions import APIError
@@ -317,7 +317,7 @@ def chat(rid: UUID, user=Depends(api.current)):
 
 
 @router.get("/reports/{rid}/chat-photo/{item}")
-def attachment(rid: UUID, item: UUID, user=Depends(api.current)):
+def attachment(rid: UUID, item: UUID, response: Response, user=Depends(api.current)):
     _, t = thread(rid, user)
     try:
         q = db().table("chat_messages").select("photo").eq("chat_id", t["id"]).eq("id", str(item))
@@ -333,8 +333,18 @@ def attachment(rid: UUID, item: UUID, user=Depends(api.current)):
         raise HTTPException(410, "Legacy attachment format is no longer supported.")
     if not s3.is_s3_ready():
         raise HTTPException(503, "Amazon S3 is not configured.")
-    signed = s3.get_private_url(raw[3:])
-    return RedirectResponse(signed, status_code=307, headers={"Cache-Control": "private, no-store"})
+    try:
+        key = s3.validate_object_key(raw[3:])
+        if not key.startswith(f"chat-attachments/{rid}/"):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(404, "Photo unavailable.") from exc
+    redirect = RedirectResponse(s3.get_private_url(key), status_code=307,
+                                headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+    # A redirect bypasses FastAPI's normal merging of refreshed session cookies.
+    for cookie in response.headers.getlist("set-cookie"):
+        redirect.headers.append("set-cookie", cookie)
+    return redirect
 
 
 @router.post("/reports/{rid}/chat/{action}")

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 import re
-import uuid
 from typing import Any
 
+from ..core.config import identity_secret
 from ..core.supabase_client import (
-    get_config,
     get_supabase_admin_client,
     get_supabase_client,
     get_supabase_user_client,
@@ -52,13 +50,6 @@ VALID_STATUSES = frozenset(
 
 VALID_PRIORITIES = frozenset({"critical", "high", "low"})
 
-ALLOWED_IMAGE_MIMES = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-}
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
-
 
 def hash_fictional_identity(raw_id: str) -> str:
     """Hash a synthetic 12-digit test ID (starting with 0000) via HMAC-SHA256.
@@ -68,7 +59,7 @@ def hash_fictional_identity(raw_id: str) -> str:
     normalized = raw_id.replace(" ", "").strip()
     if not re.fullmatch(r"0000[0-9]{8}", normalized):
         raise ValueError("Only fictional 12-digit test IDs starting with 0000 are permitted.")
-    secret = os.getenv("IDENTITY_HASH_SECRET", os.getenv("SECRET_KEY", "civic-dev-only-secret"))
+    secret = identity_secret()
     return hmac.new(secret.encode("utf-8"), normalized.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -156,39 +147,6 @@ def create_complaint(
     if not result.data:
         raise RuntimeError("Complaint insert returned no record.")
     return result.data[0]
-
-
-def upload_image(
-    *,
-    access_token: str,
-    content: bytes,
-    content_type: str,
-    kind: str = "complaint",
-    complaint_id: str | None = None,
-) -> str:
-    """Validate and upload an image to private Supabase Storage with a non-PII UUID path."""
-    ext = ALLOWED_IMAGE_MIMES.get(content_type.lower())
-    if not ext:
-        raise ValueError("Unsupported file type. Upload JPEG, PNG, or WebP images only.")
-    if not content or len(content) > MAX_IMAGE_BYTES:
-        raise ValueError("Image must be non-empty and no larger than 5 MB.")
-
-    cfg = get_config()
-    if kind == "resolution":
-        bucket = cfg.resolution_bucket
-        prefix = f"resolutions/{complaint_id or uuid.uuid4()}"
-    else:
-        bucket = cfg.complaint_bucket
-        prefix = "complaints"
-
-    storage_path = f"{prefix}/{uuid.uuid4()}.{ext}"
-    client = get_supabase_user_client(access_token)
-    client.storage.from_(bucket).upload(
-        storage_path,
-        content,
-        file_options={"content-type": content_type, "upsert": "false"},
-    )
-    return storage_path
 
 
 def assign_department_server_side(complaint_id: str, department_code: str) -> dict[str, Any]:

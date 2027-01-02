@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { api } from '@/utils/api'
+import { api, apiUrl } from '@/utils/api'
 import { uploadMediaToS3 } from '@/utils/media'
 import { useCivicFeed } from '@/hooks/useCivicFeed'
 import type { CivicIssue } from '@/types/issue'
@@ -51,7 +51,7 @@ function Entry({ message: m, audit }: { message: Message; audit: boolean }) {
           <p className="whitespace-pre-wrap">{m.body}</p>
           {m.photo && (
             <ComplaintPhoto
-              src={m.photo}
+              src={m.photo.startsWith('/api/') ? apiUrl(m.photo) : m.photo}
               alt="Private attachment"
               className="max-h-60 rounded-lg object-contain"
             />

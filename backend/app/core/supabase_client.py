@@ -1,11 +1,11 @@
 """Reusable Supabase PostgreSQL client configuration (server-side).
 
-Environment variables read from CiviConnect/.env (or process environment):
+Server environment variables (backend/.env for development):
   - SUPABASE_URL:              Project URL (e.g. https://<ref>.supabase.co)
   - SUPABASE_ANON_KEY:         Publishable or anon public key (respects RLS)
   - SUPABASE_SERVICE_ROLE_KEY: Server-only key for privileged operations (NEVER expose to frontend)
-  - SUPABASE_COMPLAINT_BUCKET: Optional override (default: complaint-images)
-  - SUPABASE_RESOLUTION_BUCKET: Optional override (default: resolution-images)
+  - SUPABASE_COMPLAINT_BUCKET: Legacy migration scripts only (default: complaint-images)
+  - SUPABASE_RESOLUTION_BUCKET: Legacy migration scripts only (default: resolution-images)
 """
 
 from __future__ import annotations
@@ -13,19 +13,10 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-try:
-    from dotenv import load_dotenv
-
-    _PROJECT_ROOT = Path(__file__).resolve().parents[3]
-    load_dotenv(_PROJECT_ROOT / ".env", override=False)
-    load_dotenv(_PROJECT_ROOT / "backend" / ".env", override=False)
-except ImportError:
-    # python-dotenv is optional during initial bootstrap; process env still works.
-    pass
+from ..core import config as _config  # Load local settings before client creation.
 
 try:
     from supabase import Client, ClientOptions, create_client
@@ -97,7 +88,7 @@ def get_supabase_client() -> Client:
     cfg = get_config()
     if not cfg.is_configured:
         raise SupabaseNotConfiguredError(
-            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in CiviConnect/.env."
+            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in the server environment."
         )
     _ensure_sdk()
     if _anon_client is None:
@@ -119,7 +110,7 @@ def get_supabase_user_client(access_token: str) -> Client:
     cfg = get_config()
     if not cfg.is_configured:
         raise SupabaseNotConfiguredError(
-            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in CiviConnect/.env."
+            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in the server environment."
         )
     _ensure_sdk()
     options = ClientOptions(headers={"Authorization": f"Bearer {access_token}"})
@@ -152,7 +143,7 @@ def test_connection() -> dict[str, Any]:
         return {
             "configured": False,
             "connected": False,
-            "mode": "sqlite_fallback",
+            "mode": "unconfigured",
             "sdk_installed": create_client is not None,
             "message": "SUPABASE_URL and SUPABASE_ANON_KEY are not configured yet.",
         }
@@ -180,12 +171,12 @@ def test_connection() -> dict[str, Any]:
             "latency_ms": round((time.monotonic() - started) * 1000, 1),
             "message": "Connected to Supabase PostgreSQL successfully.",
         }
-    except Exception as exc:  # noqa: BLE001 - report real diagnostic message
+    except Exception:
         return {
             "configured": True,
             "connected": False,
             "mode": "error",
             "sdk_installed": True,
             "host": cfg.host,
-            "message": f"Supabase connection failed: {exc}",
+            "message": "Supabase connection failed.",
         }

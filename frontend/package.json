@@ -3,10 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": { "node": "22.x" },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test:deployment": "node tests/deployment.mjs",
     "test:authority": "node tests/authority.mjs",
     "test:feed": "node tests/feed.mjs",
     "test:profile": "node tests/profile.mjs"

@@ -1,6 +1,4 @@
 import {
-  COMPLAINT_IMAGES_BUCKET,
-  RESOLUTION_IMAGES_BUCKET,
   isSupabaseConfigured,
   requireSupabase,
 } from '@/lib/supabase'
@@ -9,7 +7,6 @@ import type {
   IssueCategory,
   IssuePriority,
   IssueStatus,
-  NewIssueDraft,
 } from '@/types/issue'
 import type {
   ComplaintRow,
@@ -21,13 +18,6 @@ import type {
   UserRow,
   WardRow,
 } from '@/types/supabase'
-
-const ALLOWED_IMAGE_TYPES: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-}
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB
 
 export const UI_TO_DB_CATEGORY: Record<IssueCategory, DbComplaintCategory> = {
   'Roads & Potholes': 'Road pothole',
@@ -73,14 +63,6 @@ export const DB_TO_UI_STATUS: Record<DbComplaintStatus, IssueStatus> = {
 export function normalizePriority(priority: IssuePriority): DbComplaintPriority {
   if (priority === 'critical' || priority === 'low') return priority
   return 'high'
-}
-
-export interface SupabaseComplaintInsertInput {
-  draft: NewIssueDraft
-  wardId?: string | null
-  latitude?: number | null
-  longitude?: number | null
-  files?: Blob[]
 }
 
 export async function getDepartments(): Promise<DepartmentRow[]> {
@@ -208,158 +190,6 @@ export async function updateMyProfile(updates: {
     throw new Error(error?.message || 'Could not update profile.')
   }
   return data
-}
-
-function validateImageFile(file: Blob): string {
-  const ext = ALLOWED_IMAGE_TYPES[file.type]
-  if (!ext) {
-    throw new Error('Only JPEG, PNG, and WebP images are supported.')
-  }
-  if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
-    throw new Error('Each photograph must be non-empty and at most 5 MB.')
-  }
-  return ext
-}
-
-function generateObjectUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-/**
- * Upload a citizen complaint photograph to the private `complaint-images` bucket
- * using a non-PII random UUID path (complaints/<uuid>.<ext>).
- */
-export async function uploadComplaintImage(file: Blob): Promise<string> {
-  const client = requireSupabase()
-  const ext = validateImageFile(file)
-  const storagePath = `complaints/${generateObjectUuid()}.${ext}`
-  const { error } = await client.storage
-    .from(COMPLAINT_IMAGES_BUCKET)
-    .upload(storagePath, file, {
-      contentType: file.type,
-      upsert: false,
-    })
-  if (error) {
-    throw new Error(`Complaint photo upload failed: ${error.message}`)
-  }
-  return storagePath
-}
-
-/**
- * Upload an authority resolution photograph to the private `resolution-images` bucket
- * under a non-PII path (resolutions/<complaintId>/<uuid>.<ext>).
- */
-export async function uploadResolutionImage(
-  complaintId: string,
-  file: Blob,
-): Promise<string> {
-  const client = requireSupabase()
-  const ext = validateImageFile(file)
-  const storagePath = `resolutions/${complaintId}/${generateObjectUuid()}.${ext}`
-  const { error } = await client.storage
-    .from(RESOLUTION_IMAGES_BUCKET)
-    .upload(storagePath, file, {
-      contentType: file.type,
-      upsert: false,
-    })
-  if (error) {
-    throw new Error(`Resolution photo upload failed: ${error.message}`)
-  }
-  return storagePath
-}
-
-export async function getSignedImageUrl(
-  bucket: string,
-  storagePath: string,
-  expiresInSeconds = 3600,
-): Promise<string | null> {
-  if (!storagePath) return null
-  if (/^https?:\/\//i.test(storagePath)) {
-    // Refresh legacy Supabase links from the object key, ignoring their old token.
-    try {
-      const url = new URL(storagePath)
-      const prefix = '/storage/v1/object/sign/' + bucket + '/'
-      if (!url.pathname.startsWith(prefix) || url.origin !== new URL(import.meta.env.VITE_SUPABASE_URL ?? '').origin)
-        return storagePath
-      storagePath = decodeURIComponent(url.pathname.slice(prefix.length))
-    } catch {
-      return null
-    }
-  }
-  const client = requireSupabase()
-  const { data, error } = await client.storage
-    .from(bucket)
-    .createSignedUrl(storagePath, expiresInSeconds)
-  if (error) return null
-  return data?.signedUrl ?? null
-}
-
-export async function submitComplaint(
-  input: SupabaseComplaintInsertInput,
-): Promise<ComplaintRow> {
-  const client = requireSupabase()
-  const { data: authData, error: authError } = await client.auth.getUser()
-  if (authError || !authData.user) {
-    throw new Error('Please sign in before submitting a complaint.')
-  }
-
-  const uploadedPaths: string[] = []
-  if (input.files?.length) {
-    if (input.files.length > 4) {
-      throw new Error('Upload between 1 and 4 photographs per complaint.')
-    }
-    for (const file of input.files) {
-      uploadedPaths.push(await uploadComplaintImage(file))
-    }
-  }
-
-  const category = UI_TO_DB_CATEGORY[input.draft.category] ?? 'Other civic issues'
-  const { data: complaint, error } = await client
-    .from('complaints')
-    .insert({
-      user_id: authData.user.id,
-      ward_id: input.wardId ?? null,
-      title: input.draft.title.trim(),
-      description: input.draft.description.trim(),
-      category,
-      image_url: uploadedPaths[0] ?? null,
-      latitude: input.latitude ?? null,
-      longitude: input.longitude ?? null,
-      locality_text: input.draft.locality.trim(),
-      // priority='low' & status='Submitted' are strictly enforced by PostgreSQL RLS/trigger
-      priority: 'low',
-      status: 'Submitted',
-    })
-    .select('*')
-    .single()
-
-  if (error || !complaint) {
-    throw new Error(`Complaint submission failed: ${error?.message || 'Unknown error'}`)
-  }
-
-  if (uploadedPaths.length > 0) {
-    await client.from('complaint_images').insert(
-      uploadedPaths.map((path, index) => ({
-        complaint_id: complaint.id,
-        storage_path: path,
-        alt_text: input.draft.images?.[index]?.alt || complaint.title,
-        image_kind: 'evidence' as const,
-        uploaded_by: authData.user.id,
-      })),
-    )
-  }
-
-  await client.from('complaint_updates').insert({
-    complaint_id: complaint.id,
-    actor_id: authData.user.id,
-    event_type: 'submitted',
-    detail: complaint.title,
-  })
-
-  return complaint
 }
 
 export async function listComplaints(filters?: {
@@ -563,7 +393,7 @@ export function mapComplaintToIssue(params: {
     avatar: profile?.profile_image
       ? /^https?:\/\//i.test(profile.profile_image) && !profile.profile_image.includes('/object/sign/')
         ? profile.profile_image
-        : '/api/image/avatar/' + row.user_id + '?width=128'
+        : undefined
       : undefined,
     ward: ward ? `${ward.ward_number} · ${ward.ward_name}` : '',
     locality: localityParts.join(', ') || ward?.city || 'Demo City',

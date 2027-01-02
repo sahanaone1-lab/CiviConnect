@@ -10,7 +10,11 @@
     "AllowedOrigins": [
       "http://localhost:5173",
       "http://127.0.0.1:5173",
+<<<<<<< HEAD
       "https://society-snap.vercel.app"
+=======
+      "https://YOUR-PROJECT.vercel.app"
+>>>>>>> d5522b5c907c5dd0c16ad03a1a1d033e156aa24f
     ],
     "ExposeHeaders": ["ETag", "Content-Length", "Content-Type"],
     "MaxAgeSeconds": 3600
