@@ -42,9 +42,9 @@ export function AppLayout({
         {/* Mobile Slide-Out Navigation Drawer */}
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
           <SheetContent showCloseButton>
-            <SheetTitle className="sr-only">CivicConnect Navigation</SheetTitle>
+            <SheetTitle className="sr-only">Society Snap Navigation</SheetTitle>
             <SheetDescription className="sr-only">
-              Navigate between CivicConnect pages.
+              Navigate between Society Snap pages.
             </SheetDescription>
             <SidebarContent showLabels onNavigate={close} />
           </SheetContent>

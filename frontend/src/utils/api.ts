@@ -33,7 +33,7 @@ async function request<T = void>(path: string, body?: unknown): Promise<T> {
     if (response.status === 401 && path !== 'login')
       window.location.assign('/login')
     throw Error(
-      data?.detail || 'Could not reach Civic Connect. Please try again.',
+      data?.detail || 'Could not reach Society Snap. Please try again.',
     )
   }
   if (data === null && body === undefined && !path.startsWith('state'))

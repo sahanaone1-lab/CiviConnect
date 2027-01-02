@@ -11,7 +11,7 @@ interface AffectedButtonProps {
 }
 
 /**
- * CivicConnect's signature community-support interaction.
+ * Society Snap's signature community-support interaction.
  */
 export function AffectedButton({
   count,

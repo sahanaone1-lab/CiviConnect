@@ -16,7 +16,7 @@ export function NotFoundPage() {
               Page not found
             </h1>
             <p className="text-sm text-muted-foreground">
-              The route you tried to visit does not exist in CivicConnect yet.
+              The route you tried to visit does not exist in Society Snap yet.
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 pt-2">

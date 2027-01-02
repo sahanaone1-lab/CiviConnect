@@ -15,7 +15,7 @@ export function SearchBar({
   value,
   onChange,
   className,
-  ariaLabel = 'Search CivicConnect',
+  ariaLabel = 'Search Society Snap',
 }: SearchBarProps) {
   return (
     <div className={cn('relative flex w-full items-center', className)}>

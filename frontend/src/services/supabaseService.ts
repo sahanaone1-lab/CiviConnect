@@ -558,7 +558,7 @@ export function mapComplaintToIssue(params: {
   return {
     id: row.id,
     ticketCode: row.complaint_number,
-    authorName: profile?.full_name || 'CivicConnect Resident',
+    authorName: profile?.full_name || 'Society Snap Resident',
     authorHandle: profile?.username || 'resident',
     avatar: profile?.profile_image
       ? /^https?:\/\//i.test(profile.profile_image) && !profile.profile_image.includes('/object/sign/')

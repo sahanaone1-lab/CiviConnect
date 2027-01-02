@@ -91,7 +91,7 @@ export function IssueComposer({
       title: derivedTitle,
       description:
         description.trim() ||
-        'Reported from the CivicConnect citizen composer (frontend demo).',
+        'Reported from the Society Snap citizen composer (frontend demo).',
       category,
       locality: locality.trim() || 'Ward 12 · Central',
       images: imagePreview
@@ -211,7 +211,7 @@ export function IssueComposer({
           {justPosted && (
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs font-medium text-foreground">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
-              Posted to the local CivicConnect feed (demo state only).
+              Posted to the local Society Snap feed (demo state only).
             </div>
           )}
 

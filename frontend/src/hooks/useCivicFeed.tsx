@@ -98,12 +98,13 @@ function useSession() {
   const [revision, changed] = useState(0)
   const [pageError, setPageError] = useState(false)
   const signedOut = feed === null
-  const refresh = useCallback((force = true) => {
+  const refresh = useCallback((force = true, initial?: State) => {
     if (!force && pending.current) return pending.current
     if (!force && Date.now() - lastRead.current < 10000)
       return Promise.resolve()
     const version = ++sequence.current
-    const request = api<State | null>('state')
+    const read = initial ? Promise.resolve(initial) : api<State | null>('state')
+    const request = read
       .then(async (next) => {
         // Keep the loaded scroll range intact while refreshing a longer feed.
         if (!next) loaded.current = 0
@@ -148,6 +149,17 @@ function useSession() {
     pending.current = request
     return request
   }, [])
+  async function signIn(values: Record<string, FormDataEntryValue>) {
+    const result = await api<{ authority: boolean; state?: State }>('login', {
+      ...values,
+      remember: !!values.remember,
+      includeState: true,
+    })
+    loaded.current = 0
+    // Older servers and temporarily unavailable feeds use the regular state read.
+    await refresh(true, result.state)
+    return result.authority
+  }
   useEffect(() => {
     const update = (force = false) =>
       refresh(force).catch(() =>
@@ -335,6 +347,7 @@ function useSession() {
     error,
     setError,
     refresh,
+    signIn,
     mutate,
     issues,
     notifications,

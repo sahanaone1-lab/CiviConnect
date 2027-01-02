@@ -38,7 +38,7 @@ export function LoginPage({ register = false }: { register?: boolean }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const { refresh } = useCivicFeed()
+  const { signIn } = useCivicFeed()
   const navigate = useNavigate()
   const location = useLocation()
   const login = !reset && !register
@@ -58,18 +58,20 @@ export function LoginPage({ register = false }: { register?: boolean }) {
       return setError('Passwords must match.')
     setPending(true)
     try {
-      const result = await api<{ recovery: string; authority?: boolean }>(
-        register ? 'register' : reset ? 'reset' : 'login',
-        { ...values, remember: !!values.remember },
-      )
       if (login) {
-        await refresh()
+        const authority = await signIn(values)
         navigate(
           location.state?.from ||
-            (result.authority ? '/municipal/dashboard' : '/dashboard'),
+            (authority ? '/municipal/dashboard' : '/dashboard'),
           { replace: true },
         )
-      } else setCode(result.recovery)
+      } else {
+        const result = await api<{ recovery: string }>(
+          register ? 'register' : 'reset',
+          { ...values, remember: !!values.remember },
+        )
+        setCode(result.recovery)
+      }
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -112,7 +114,7 @@ export function LoginPage({ register = false }: { register?: boolean }) {
           </h1>
           <p>
             {register
-              ? 'Join your neighbourhood on Civic Connect.'
+              ? 'Join your neighbourhood on Society Snap.'
               : reset
                 ? 'Enter the recovery code saved at registration.'
                 : 'Sign in to connect with your community.'}
@@ -199,7 +201,7 @@ export function LoginPage({ register = false }: { register?: boolean }) {
             )}
           </button>
           <div className="text-sm">
-            {login ? 'New to Civic Connect? ' : 'Already registered? '}
+            {login ? 'New to Society Snap? ' : 'Already registered? '}
             <Link
               state={location.state}
               to={login ? '/register' : '/login'}

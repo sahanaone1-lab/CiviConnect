@@ -121,6 +121,8 @@ try {
       hasMore: false,
     }
     let reads = 0
+    let signedIn = false
+    let postLoginReads = 0
     const requests = []
     await page.route('https://cf.test/**', async (route) => {
       requests.push(new URL(route.request().url()).pathname)
@@ -129,7 +131,16 @@ try {
     await page.route('**/api/**', async (route) => {
       const req = route.request()
       const url = new URL(req.url())
-      if (url.pathname === '/api/state') return route.fulfill({ json: state })
+      if (url.pathname === '/api/login') {
+        assert.equal(req.postDataJSON().includeState, true)
+        signedIn = true
+        // Exercise both the combined response and compatibility with older servers.
+        return route.fulfill({ json: { ok: true, authority: false, state: mobile ? state : undefined } })
+      }
+      if (url.pathname === '/api/state') {
+        if (signedIn) postLoginReads++
+        return route.fulfill({ body: JSON.stringify(signedIn ? state : null), contentType: 'application/json' })
+      }
       if (url.pathname.endsWith('/progress')) {
         reads++
         const own = url.pathname.includes('/case/')
@@ -193,8 +204,13 @@ try {
       assert.ok(await loc.evaluate((img) => img.naturalWidth > 0))
     }
     const image = card.locator('img[src*="complaints/case/photo1"]')
-    await page.goto(base + 'dashboard')
+    await page.goto(base + 'login')
+    await page.locator('input[name=username]').fill(me.handle)
+    await page.locator('input[name=password]').fill('test-only')
+    await press(page.locator('form button.pill'))
+    await page.waitForURL('**/dashboard')
     await loaded(card.locator('img[src*="profiles/1/avatar.webp"]'))
+    assert.equal(postLoginReads, mobile ? 0 : 1)
     await loaded(image)
     assert.equal(await card.locator('img[src*="complaints/case/photo1"]').count(), 1)
     await press(card.locator('h3'))

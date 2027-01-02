@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from supabase_auth.errors import AuthRetryableError
+from httpx import RequestError
+from postgrest.exceptions import APIError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
@@ -204,6 +206,21 @@ def _photo_bytes(value: str) -> bytes:
         raise HTTPException(400, "Choose a valid JPG, PNG or WebP up to 5 MB and 20 megapixels.")
 
 
+_SESSION_COLUMNS = "id,role,department_id,ward_id,full_name,locality,is_active,deleted_at,is_supervisor"
+
+
+def _session_scope(profile, access_token):
+    scope = {
+        "id": profile["id"],
+        "profile": profile,
+        "staff": profile["role"] in ("authority", "admin"),
+        "admin": profile["role"] == "admin",
+        "supervisor": bool(profile.get("is_supervisor")) or profile["role"] == "admin",
+    }
+    perf.sessions.put(token(access_token), scope)
+    return scope
+
+
 def _resolve_session(request: Request, response: Response | None = None) -> dict[str, Any]:
     """Validate Supabase JWT from HttpOnly cookie; auto-refresh if expired."""
     access_token = request.cookies.get(ACCESS_COOKIE, "").strip()
@@ -247,7 +264,7 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
     profile_res = (
         get_supabase_admin_client()
         .table("users")
-        .select("id,role,department_id,ward_id,full_name,locality,is_active,deleted_at,is_supervisor")
+        .select(_SESSION_COLUMNS)
         .eq("id", user_id)
         .maybe_single()
         .execute()
@@ -256,21 +273,12 @@ def _resolve_session(request: Request, response: Response | None = None) -> dict
     if not profile or not profile.get("is_active", True) or profile.get("deleted_at"):
         raise HTTPException(401, "Account profile not found or inactive.")
 
-    verified = {
-        "id": user_id,
+    return {
+        **_session_scope(profile, access_token),
         "access_token": access_token,
         "refresh_token": refresh_token,
-        "profile": profile,
         "role": profile["role"],
-        "staff": profile["role"] in ("authority", "admin"),
-        "admin": profile["role"] == "admin",
-        "supervisor": bool(profile.get("is_supervisor")) or profile["role"] == "admin",
     }
-
-    perf.sessions.put(
-        token(access_token), {k: verified[k] for k in ("id", "staff", "admin", "supervisor", "profile")}
-    )
-    return verified
 
 
 def current(request: Request, response: Response) -> dict[str, Any]:
@@ -454,8 +462,13 @@ def reset(body: Reset):
     return {"recovery": new_recovery}
 
 
+class Login(Credentials):
+    includeState: bool = False
+
+
 @router.post("/login")
-def login(body: Credentials, response: Response):
+def login(body: Login, response: Response):
+    started = time.monotonic()
     identifier = body.username.strip().lower()
     try:
         admin = get_supabase_admin_client()
@@ -463,35 +476,20 @@ def login(body: Credentials, response: Response):
         raise HTTPException(503, str(exc)) from exc
 
     # Resolve email from Aadhaar test ID, email, or username
-    user_row = None
     if identifier[:1].isdigit():
-        id_hash = identity(identifier)
-        res = (
-            admin.table("users")
-            .select("id,email,role,is_active,deleted_at")
-            .eq("identity_ref_hash", id_hash)
-            .maybe_single()
-            .execute()
-        )
-        user_row = res.data if res else None
+        column, identifier = "identity_ref_hash", identity(identifier)
     elif "@" in identifier:
-        res = (
-            admin.table("users")
-            .select("id,email,role,is_active,deleted_at")
-            .eq("email", identifier)
-            .maybe_single()
-            .execute()
-        )
-        user_row = res.data if res else None
+        column = "email"
     else:
-        res = (
-            admin.table("users")
-            .select("id,email,role,is_active,deleted_at")
-            .eq("username", identifier)
-            .maybe_single()
-            .execute()
-        )
-        user_row = res.data if res else None
+        column = "username"
+    res = (
+        admin.table("users")
+        .select(_SESSION_COLUMNS + ",email")
+        .eq(column, identifier)
+        .maybe_single()
+        .execute()
+    )
+    user_row = res.data if res else None
 
     if (
         not user_row
@@ -507,6 +505,8 @@ def login(body: Credentials, response: Response):
         )
         if not session_res or not session_res.session:
             raise ValueError("No session returned.")
+        if body.includeState and (not session_res.user or session_res.user.id != user_row["id"]):
+            raise ValueError("No matching session returned.")
     except AuthRetryableError as exc:
         raise HTTPException(503, "Sign-in service unavailable. Please retry.") from exc
     except Exception:  # noqa: BLE001
@@ -518,10 +518,21 @@ def login(body: Credentials, response: Response):
         session_res.session.refresh_token,
         remember=body.remember,
     )
-    return {
+    result: dict[str, Any] = {
         "ok": True,
         "authority": user_row["role"] in ("authority", "admin"),
     }
+    if body.includeState:
+        # Supabase just verified this identity. Reuse its scoped profile only
+        # within the normal read cache and never serialize the session itself.
+        profile = {k: v for k, v in user_row.items() if k != "email"}
+        scope = _session_scope(profile, session_res.session.access_token)
+        try:
+            result["state"] = _feed_state(scope, response, started)
+        except (RequestError, APIError, HTTPException):
+            # Keep login successful. The client can retry the normal state read.
+            pass
+    return result
 
 
 @router.post("/logout")
@@ -1594,7 +1605,6 @@ def state(
     author: uuid.UUID | None = None,
     report_ids: str = "",
 ):
-    from . import communication as comm
     started = time.monotonic()
     try:
         user = (
@@ -1606,10 +1616,15 @@ def state(
         if exc.status_code == 401:
             return None
         raise
+    return _feed_state(user, response, started, offset, limit, focus, subset, author, report_ids)
+
+
+def _feed_state(user, response, started, offset=0, limit=24, focus="", subset="", author=None, report_ids=""):
+    from . import communication as comm
+
     authenticated = time.monotonic()
     uid = user["id"]
     admin = get_supabase_admin_client()
-    topic = comm.inbox(uid)
     limit = min(60, max(1, limit))
     offset = max(0, offset)
     selected = []
@@ -1620,6 +1635,34 @@ def state(
             selected = [str(uuid.UUID(value)) for value in report_ids.split(",")]
         except ValueError as exc:
             raise HTTPException(400, "Invalid profile report selection.") from exc
+    # Start independent reads while resolving inbox support for the complaints query.
+    dept = perf.reads.submit(perf.reference, "departments", "id,department_name,contact_email")
+    wards = perf.reads.submit(perf.reference, "wards", "id,city,ward_name,ward_number")
+    people = perf.reads.submit(perf.public_profiles)
+    follows = (
+        perf.reads.submit(
+            perf.rows,
+            lambda: admin.table("user_follows")
+            .select("following_id")
+            .eq("follower_id", uid)
+            .order("following_id"),
+        )
+        if not offset and not focus and not subset
+        else None
+    )
+    alerts = (
+        perf.reads.submit(
+            perf.rows,
+            lambda: admin.table("notifications")
+            .select("id,type,title,description,created_at,complaint_id,is_read")
+            .eq("user_id", uid)
+            .order("created_at", desc=True)
+            .order("id"),
+        )
+        if not offset and not focus and not subset
+        else None
+    )
+    topic = comm.inbox(uid)
     # One scoped embedding replaces independent scans of all four child tables.
     # Citizens only need the latest event for the digest and cache invalidation.
     # Municipal records use the history for completion dates, review and triage.
@@ -1676,32 +1719,6 @@ def state(
         return q.range(offset, offset + limit).execute().data or []
 
     batch = perf.reads.submit(complaints)
-    dept = perf.reads.submit(perf.reference, "departments", "id,department_name,contact_email")
-    wards = perf.reads.submit(perf.reference, "wards", "id,city,ward_name,ward_number")
-    people = perf.reads.submit(perf.public_profiles)
-    follows = (
-        perf.reads.submit(
-            perf.rows,
-            lambda: admin.table("user_follows")
-            .select("following_id")
-            .eq("follower_id", uid)
-            .order("following_id"),
-        )
-        if not offset and not focus and not subset
-        else None
-    )
-    alerts = (
-        perf.reads.submit(
-            perf.rows,
-            lambda: admin.table("notifications")
-            .select("id,type,title,description,created_at,complaint_id,is_read")
-            .eq("user_id", uid)
-            .order("created_at", desc=True)
-            .order("id"),
-        )
-        if not offset and not focus and not subset
-        else None
-    )
     comp_rows = batch.result()
     more = len(comp_rows) > limit
     comp_rows = comp_rows[:limit]

@@ -82,7 +82,7 @@ export function LandingPage() {
       </section>
       <div className="story">
         <section id="about">
-          <h2>What is Civic Connect?</h2>
+          <h2>What is Society Snap?</h2>
           <p>
             One shared space for the streets you live on. Turn a problem you
             spot on your walk home into a public report, compare notes with
@@ -121,7 +121,7 @@ export function LandingPage() {
             confirm when the light is back on.
           </p>
           <Link className="pill" to="/register">
-            Join Civic Connect <ArrowRight size={18} />
+            Join Society Snap <ArrowRight size={18} />
           </Link>
         </section>
         <footer>

@@ -214,7 +214,7 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
         status: 'reported',
         label: 'Issue reported by citizen',
         detail: 'Tagged under Roads & Potholes with junction landmark.',
-        department: 'CivicConnect Intake',
+        department: 'Society Snap Intake',
         timestamp: 'Today, 08:40 AM',
       },
       {
@@ -333,7 +333,7 @@ export const INITIAL_CIVIC_ISSUES: CivicIssue[] = [
         status: 'reported',
         label: 'Leakage reported',
         detail: 'Flagged as high-volume clean water loss near curb valve.',
-        department: 'CivicConnect Intake',
+        department: 'Society Snap Intake',
         timestamp: 'Today, 06:18 AM',
       },
       {

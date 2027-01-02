@@ -14,13 +14,13 @@ export function BrandLogo({ to = '/', iconOnly, className, onClick }: Props) {
     <Link
       to={to}
       onClick={onClick}
-      aria-label="Civic Connect home"
+      aria-label="Society Snap home"
       className={cn('brand', className)}
     >
-      <img src="/mark.svg" width="42" height="42" alt="" />
+      <img src="/society-snap.svg" width="42" height="42" alt="" />
       {!iconOnly && (
-        <span>
-          Civic<span className="text-primary">Connect</span>
+        <span className="whitespace-nowrap">
+          Society <span className="text-primary">Snap</span>
         </span>
       )}
     </Link>
